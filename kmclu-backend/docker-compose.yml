@@ -1,0 +1,57 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kmclu_app
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: kmclu_portal
+    volumes:
+      - kmclu_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kmclu_app -d kmclu_portal"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [kmclu_internal]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - kmclu_redisdata:/data
+    networks: [kmclu_internal]
+
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - kmclu_uploads:/app/storage/uploads
+      - kmclu_certificates:/app/storage/certificates
+    expose:
+      - "4000"
+    networks: [kmclu_internal]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:4000/health/ready', r => process.exit(r.statusCode===200?0:1)).on('error', () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  kmclu_internal:
+    driver: bridge
+
+volumes:
+  kmclu_pgdata:
+  kmclu_redisdata:
+  kmclu_uploads:
+  kmclu_certificates:

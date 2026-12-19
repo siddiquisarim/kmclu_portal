@@ -1,0 +1,324 @@
+// KMCLU Script Portal — Prisma schema
+// Models the document-request workflow: student submits a request for a
+// service (degree certificate, TC, transcript, correction, etc.), it moves
+// through a sequence of approval stages, and staff scoped to a stage/role
+// approve or deny it. Mirrors src/lib/store.ts + src/lib/auth.ts exactly.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Role {
+  admin
+  hod
+  library
+  proctor
+  payment
+  finance
+  hostel
+  coe
+}
+
+// Same values as Role minus "admin" and "payment" is a real stage too —
+// kept as a distinct enum because a request's flow only ever contains
+// workflow stages, never "admin".
+enum Stage {
+  hod
+  library
+  proctor
+  payment
+  finance
+  hostel
+  coe
+  done
+}
+
+enum RequestStatus {
+  pending
+  approved
+  denied
+}
+
+enum ServiceGroup {
+  certificates
+  corrections
+}
+
+enum ApprovalAction {
+  approved
+  denied
+}
+enum PaymentOrderStatus {
+  created
+  paid
+  failed
+}
+
+enum AuditAction {
+  login_success
+  login_failed
+  logout
+  token_refresh
+  password_changed
+  user_created
+  user_updated
+  user_deleted
+  request_created
+  request_action
+  request_admin_update
+  request_admin_stage_override
+  request_deleted
+  document_uploaded
+  document_downloaded
+  certificate_uploaded
+  certificate_downloaded
+  payment_order_created
+  payment_webhook_received
+  payment_verified
+  payment_failed
+}
+
+// ---------------------------------------------------------------------------
+// Staff / Admin accounts
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String    @id @default(uuid())
+  name         String
+  email        String    @unique
+  passwordHash String
+  role         Role
+  department   Department? @relation(fields: [departmentCode], references: [code])
+  departmentCode String?
+  active       Boolean   @default(true)
+  mustChangePassword Boolean @default(false)
+  tokenVersion       Int    @default(0) // bump to invalidate all outstanding access/refresh tokens for this user
+  failedLoginCount   Int    @default(0)
+  lockedUntil        DateTime?
+  lastLoginAt  DateTime?
+  lastLoginIp  String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  refreshTokens   RefreshToken[]
+  approvals       RequestApproval[]
+  auditLogs       AuditLog[]
+
+  @@index([role])
+  @@index([departmentCode])
+}
+
+model RefreshToken {
+  id          String   @id @default(uuid())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  tokenHash   String   @unique
+  userAgent   String?
+  ip          String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  replacedBy  String?
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Academic catalogue (seeded, admin-editable)
+// ---------------------------------------------------------------------------
+
+model Department {
+  code  String  @id
+  name  String
+  users User[]
+  courses Course[]
+}
+
+model Course {
+  code           String      @id
+  name           String
+  department     Department? @relation(fields: [departmentCode], references: [code])
+  departmentCode String?     // null = imported from roster, not yet mapped to a department
+  source         String?     // <-- ADD THIS IF NEEDED
+  active         Boolean     @default(true)
+
+  requests DegreeRequest[]
+  students Student[]    
+}
+
+model Service {
+  code             String        @id
+  name             String
+  group            ServiceGroup
+  fee              Int           @default(0)
+  feePerSemester   Int?
+  stages           Stage[]
+  optionalHostel   Boolean       @default(false)
+  documents        String[]      // DocType codes required at submission
+  active           Boolean       @default(true)
+
+  requests DegreeRequest[]
+}
+
+// ---------------------------------------------------------------------------
+// Core workflow entity
+// ---------------------------------------------------------------------------
+
+model DegreeRequest {
+  id             String        @id @default(uuid())
+  trackingCode   String        @unique // short public-facing code, e.g. KM-7F3D9A
+
+  service        Service       @relation(fields: [serviceCode], references: [code])
+  serviceCode    String
+  serviceName    String        // denormalised snapshot at submission time
+  fee            Int
+  semesters      Int?
+  hostelResident Boolean       @default(false)
+
+  course         Course        @relation(fields: [courseCode], references: [code])
+  courseCode     String
+  courseName     String        // denormalised snapshot
+  departmentCode String        // denormalised snapshot — routes the HOD queue
+
+  enrollmentNo   String
+  rollNo         String
+  dob            DateTime      @db.Date
+  fullName       String
+  email          String?
+  phone          String?
+
+  stages         Stage[]       // resolved flow for this request
+  status         RequestStatus @default(pending)
+  currentStage   Stage
+  deniedStage    Stage?
+  denialReason   String?
+  paymentOrders PaymentOrder[]
+
+  downloadUrl        String?
+  certificateName    String?
+  certificateFilePath String?
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  // Optional link to the student portal account, if the student registers.
+  submittedByIp  String?
+
+  documents  AttachedDocument[]
+  approvals  RequestApproval[]
+
+  @@index([status, currentStage])
+  @@index([departmentCode, status, currentStage])
+  @@index([enrollmentNo, rollNo])
+  @@index([createdAt])
+}
+
+model AttachedDocument {
+  id           String        @id @default(uuid())
+  request      DegreeRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId    String
+  docType      String
+  originalName String
+  storedPath   String        // path on disk / object storage key, never served directly by name
+  mimeType     String
+  sizeBytes    Int
+  checksum     String        // sha256, for integrity + duplicate detection
+  createdAt    DateTime      @default(now())
+
+  @@index([requestId])
+}
+
+model RequestApproval {
+  id        String          @id @default(uuid())
+  request   DegreeRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  requestId String
+  stage     Stage
+  action    ApprovalAction
+  reason    String?
+  actor     User?           @relation(fields: [actorId], references: [id])
+  actorId   String?
+  actorName String?
+  actorIp   String?
+  createdAt DateTime        @default(now())
+
+  @@index([requestId])
+}
+
+// ---------------------------------------------------------------------------
+// Audit trail — every sensitive/state-changing action, immutable
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id         String      @id @default(uuid())
+  action     AuditAction
+  actor      User?       @relation(fields: [actorId], references: [id])
+  actorId    String?
+  actorEmail String?
+  entity     String?     // e.g. "DegreeRequest", "User"
+  entityId   String?
+  ip         String?
+  userAgent  String?
+  meta       Json?
+  createdAt  DateTime    @default(now())
+
+  @@index([action])
+  @@index([entity, entityId])
+  @@index([createdAt])
+}
+
+enum StudentStatus {
+  active
+  graduated
+  ineligible
+  inactive
+}
+
+model Student {
+  id             String        @id @default(uuid())
+  enrollmentNo   String        @unique
+  rollNo         String
+  fullName       String
+  dob            DateTime      @db.Date
+  course         Course?       @relation(fields: [courseCode], references: [code])
+  courseCode     String?
+  courseNameRaw  String
+  term           String?
+  status         StudentStatus @default(active)
+  email          String?
+  phone          String?
+  importBatch    String
+  importedAt     DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([rollNo])
+  @@index([courseCode])
+  @@index([status])
+}
+
+
+
+model PaymentOrder {
+  id                String             @id @default(uuid())
+  request           DegreeRequest      @relation(fields: [requestId], references: [id])
+  requestId         String
+  gateway           String             // "mock" | "icici_eazypay" | etc.
+  gatewayOrderId    String             @unique
+  amount            Int
+  status            PaymentOrderStatus @default(created)
+  rawWebhookPayload Json?
+  createdAt         DateTime           @default(now())
+  verifiedAt        DateTime?
+
+  @@index([requestId])
+  @@index([gatewayOrderId])
+}

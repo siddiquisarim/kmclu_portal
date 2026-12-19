@@ -1,0 +1,62 @@
+# /etc/nginx/sites-available/kmclu-portal.conf
+# Reverse proxy for the KMCLU backend API. Assumes the frontend (TanStack
+# Start app) is served separately (e.g. its own Nginx block / static build).
+# Adjust server_name and certificate paths for your college's domain.
+
+upstream kmclu_backend {
+    server 127.0.0.1:4000;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    server_name api.kmclu.ac.in;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name api.kmclu.ac.in;
+
+    ssl_certificate     /etc/letsencrypt/live/api.kmclu.ac.in/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.kmclu.ac.in/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+    ssl_prefer_server_ciphers on;
+
+    # College servers often also run other apps (e.g. the .NET/Laravel site
+    # mentioned in ops notes) — keep this block scoped to its own subdomain
+    # so it doesn't collide with other vhosts on the box.
+
+    client_max_body_size 10m;   # slightly above MAX_UPLOAD_MB to allow multipart overhead
+    client_body_timeout 30s;
+
+    add_header X-Frame-Options "DENY" always;
+    add_header X-Content-Type-Options "nosniff" always;
+
+    location /health/ {
+        proxy_pass http://kmclu_backend;
+        access_log off;
+    }
+
+    location / {
+        proxy_pass http://kmclu_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 30s;
+        proxy_read_timeout 30s;
+
+        # Rate limiting is also enforced application-side (Redis-backed),
+        # this is a coarse first line of defence at the edge.
+        limit_req zone=kmclu_api burst=40 nodelay;
+    }
+}
+
+# Add near the top of nginx.conf (http block):
+# limit_req_zone $binary_remote_addr zone=kmclu_api:10m rate=10r/s;
