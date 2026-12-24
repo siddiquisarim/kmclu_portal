@@ -8,8 +8,7 @@ import {
   type DegreeRequest,
 } from "@/lib/store";
 import { currentUser, logout, type StaffUser } from "@/lib/auth";
-import { issueCertificateSerial } from "@/lib/security-api";
-import { CERT_FIELDS, generateCertificate, hasTemplate, type CertField, type CertValues } from "@/lib/certificates";
+import { CERT_FIELDS, hasTemplate, type CertField, type CertValues } from "@/lib/certificates";
 import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 
@@ -24,12 +23,6 @@ export const Route = createFileRoute("/staff")({
   }),
   component: StaffPage,
 });
-
-async function dataUrlToFile(dataUrl: string, filename: string): Promise<File> {
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  return new File([blob], filename, { type: blob.type || "application/pdf" });
-}
 
 function StaffPage() {
   const t = useT();
@@ -80,23 +73,16 @@ function StaffPage() {
     }
     const target = pending.find((r) => r.id === id);
     let certificate: File | undefined;
+    let generate: CertValues | undefined;
 
     if (action === "approve" && role === "coe" && target) {
       if (certFile) {
         certificate = certFile;
       } else if (hasTemplate(target.service_code)) {
-        try {
-          setBusy(true);
-          // Serial number and QR link are issued by the server, never typed.
-          const issued = await issueCertificateSerial(target.id);
-          const gen = await generateCertificate(target, { ...certValues, serial_no: issued.serial }, issued.verify_url);
-          certificate = await dataUrlToFile(gen.data_url, gen.name);
-        } catch {
-          alert(t("staff.err.generate"));
-          return;
-        } finally {
-          setBusy(false);
-        }
+        // The server renders, stamps the COE signature, signs and stores the PDF.
+        // The serial number and QR code are issued there too, never typed.
+        const { serial_no: _ignored, ...values } = certValues;
+        generate = values;
       } else {
         alert(t("staff.err.uploadCert"));
         return;
@@ -105,7 +91,7 @@ function StaffPage() {
 
     setBusy(true);
     try {
-      const res = await actOn(id, action, action === "deny" ? reason : undefined, certificate);
+      const res = await actOn(id, action, action === "deny" ? reason : undefined, certificate, generate);
       if (!res.ok) {
         alert(res.error);
         return;

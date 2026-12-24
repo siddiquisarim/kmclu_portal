@@ -34,9 +34,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
+      clamav:
+        condition: service_healthy
     volumes:
       - kmclu_uploads:/app/storage/uploads
       - kmclu_certificates:/app/storage/certificates
+      - kmclu_evalscans:/app/storage/evaluation-scans
+      - ./secrets:/app/secrets:ro   # COE signature image + signing certificate
     expose:
       - "4000"
     networks: [kmclu_internal]
@@ -45,6 +49,20 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+  # Virus scanning for every upload (set CLAMAV_ENABLED=true, CLAMAV_HOST=clamav in .env).
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - kmclu_clamdb:/var/lib/clamav
+    networks: [kmclu_internal]
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 300s   # first start downloads virus definitions
 
 networks:
   kmclu_internal:
@@ -55,3 +73,5 @@ volumes:
   kmclu_redisdata:
   kmclu_uploads:
   kmclu_certificates:
+  kmclu_evalscans:
+  kmclu_clamdb:

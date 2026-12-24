@@ -115,6 +115,28 @@ const envSchema = z
       .string()
       .default("true")
       .transform((v) => v === "true"),
+
+    // ---------------------------------------------------------------------
+    // Certificates (rendered on the server at COE approval)
+    // ---------------------------------------------------------------------
+    // PNG/JPEG of the COE's signature, stamped above the signatory line. Keep it
+    // outside the web root and readable only by the app user.
+    CERT_SIGNATURE_IMAGE: z.string().optional(),
+    // Name printed under the signature on the letter-style certificates.
+    CERT_SIGNER_NAME: z.string().default("Dr. Ataur Rahman Azami"),
+    // Digital signature (PKCS#7) with a .pfx / .p12 file. For production use the
+    // university's Class 3 Document Signer certificate.
+    CERT_SIGN_P12: z.string().optional(),
+    CERT_SIGN_P12_PASSWORD: z.string().default(""),
+    CERT_SIGN_NAME: z.string().default("Controller of Examination, KMCLU"),
+    CERT_SIGN_REASON: z.string().default("Issued by Khwaja Moinuddin Chishti Language University"),
+    CERT_SIGN_LOCATION: z.string().default("Lucknow, India"),
+    CERT_SIGN_CONTACT: z.string().default("coe@kmclu.ac.in"),
+    // When true, COE approval fails rather than issuing an unsigned certificate.
+    CERT_SIGN_REQUIRED: z
+      .string()
+      .default("false")
+      .transform((v) => v === "true"),
   })
   .superRefine((v, ctx) => {
     if (v.NODE_ENV === "production" && v.STUDENT_LOGIN_MODE === "otp" && v.SMS_PROVIDER === "mock") {
@@ -132,6 +154,9 @@ const envSchema = z
     }
     if (v.NODE_ENV === "production" && !v.CAPTCHA_ENABLED) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["CAPTCHA_ENABLED"], message: "CAPTCHA cannot be disabled in production" });
+    }
+    if (v.CERT_SIGN_REQUIRED && !v.CERT_SIGN_P12) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["CERT_SIGN_P12"], message: "CERT_SIGN_REQUIRED=true needs CERT_SIGN_P12 (the signing certificate)" });
     }
     if (v.STUDENT_JWT_SECRET === v.JWT_ACCESS_SECRET || v.STUDENT_JWT_SECRET === v.JWT_REFRESH_SECRET) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["STUDENT_JWT_SECRET"], message: "STUDENT_JWT_SECRET must differ from the staff JWT secrets" });

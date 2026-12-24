@@ -361,6 +361,7 @@ export async function actOn(
   action: "approve" | "deny",
   reason?: string,
   certificate?: File,
+  certValues?: Record<string, string | undefined>,
 ) {
   try {
     if (certificate) {
@@ -370,7 +371,11 @@ export async function actOn(
       form.set("certificate", certificate, certificate.name);
       await apiUpload("POST", `/staff/requests/${id}/action`, form);
     } else {
-      await apiSend("POST", `/staff/requests/${id}/action`, { action, reason });
+      await apiSend("POST", `/staff/requests/${id}/action`, {
+        action,
+        reason,
+        ...(certValues ? { cert_values: certValues } : {}),
+      });
     }
     notifyChanged();
     return { ok: true as const };

@@ -99,7 +99,7 @@ const en: Dict = {
   "staff.err.uploadCert": "Please upload the signed degree certificate before approving.",
   "staff.err.generate": "Could not generate the certificate. Please check the fields.",
   "staff.cert.title": "Certificate details",
-  "staff.cert.hint": "These values are printed on the generated certificate. Leave the upload empty to auto-generate it.",
+  "staff.cert.hint": "These values are printed on the certificate. Leave the upload empty and the portal generates it with your signature and a digital signature.",
   "staff.cert.generate": "Generate & approve",
   "staff.cert.serial_no": "Serial / dispatch no.",
   "staff.cert.issue_date": "Date of issue",
@@ -323,7 +323,7 @@ const hi: Dict = {
   "staff.err.uploadCert": "कृपया स्वीकृत करने से पहले हस्ताक्षरित डिग्री प्रमाणपत्र अपलोड करें।",
   "staff.err.generate": "प्रमाणपत्र नहीं बन सका। कृपया फ़ील्ड जाँचें।",
   "staff.cert.title": "प्रमाणपत्र विवरण",
-  "staff.cert.hint": "ये मान बने प्रमाणपत्र पर छपेंगे। स्वतः बनाने के लिए अपलोड खाली छोड़ें।",
+  "staff.cert.hint": "ये मान प्रमाणपत्र पर छपेंगे। अपलोड खाली छोड़ें, पोर्टल आपके हस्ताक्षर और डिजिटल हस्ताक्षर के साथ इसे बनाएगा।",
   "staff.cert.generate": "बनाएँ और स्वीकृत करें",
   "staff.cert.serial_no": "क्रम / प्रेषण संख्या",
   "staff.cert.issue_date": "जारी करने की तिथि",
@@ -521,7 +521,7 @@ export function LanguageToggle({ className = "" }: { className?: string }) {
   return (
     <button
       onClick={() => setLang(lang === "en" ? "hi" : "en")}
-      className={`rounded-md border border-border px-3 py-1 text-xs font-medium hover:bg-accent ${className}`}
+      className={`rounded-md border border-border bg-background px-3 py-1 text-xs font-medium text-foreground hover:bg-accent ${className}`}
       aria-label="Toggle language"
     >
       {t("common.switchLang")}

@@ -43,9 +43,35 @@ export const docTypeEnum = z.enum(DOC_TYPES);
 
 export const requestIdParam = z.object({ id: z.string().uuid() });
 
+const certText = z.string().trim().max(120);
+
+/** Values the COE fills in for a server-rendered certificate. serial_no is issued by the server. */
+export const certValuesSchema = z
+  .object({
+    father_name: certText.optional(),
+    semester: certText.optional(),
+    session: certText.optional(),
+    division: certText.optional(),
+    academic_year: certText.optional(),
+    fee_amount: z.string().trim().regex(/^[0-9,]{1,10}$/, "Fee must be a number").optional().or(z.literal("")),
+    issue_date: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD").optional().or(z.literal("")),
+  })
+  .strip();
+
 export const actionSchema = z.object({
   action: z.enum(["approve", "deny"]),
   reason: z.string().trim().max(300).optional(),
+  // Multipart uploads send this as a JSON string; JSON requests send an object.
+  cert_values: z
+    .preprocess((v) => {
+      if (typeof v !== "string") return v;
+      try {
+        return JSON.parse(v);
+      } catch {
+        return v;
+      }
+    }, certValuesSchema)
+    .optional(),
 });
 
 export const markPaidSchema = z.object({

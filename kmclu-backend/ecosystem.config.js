@@ -17,5 +17,24 @@ module.exports = {
       error_file: "/var/log/kmclu-backend/error.log",
       time: true,
     },
+    {
+      // Frontend (TanStack Start, Node server). Build first:
+      //   cd ../kmclu-degree-pass-main && npm ci && npm run build
+      // Nginx sends "/" to 127.0.0.1:3000 and "/api/" to the backend.
+      name: "kmclu-frontend",
+      script: ".output/server/index.mjs",
+      cwd: require("node:path").join(__dirname, "../kmclu-degree-pass-main"),
+      instances: 1,
+      env: {
+        NODE_ENV: "production",
+        PORT: "3000",
+        HOST: "127.0.0.1",
+      },
+      max_memory_restart: "300M",
+      autorestart: true,
+      out_file: "/var/log/kmclu-frontend/out.log",
+      error_file: "/var/log/kmclu-frontend/error.log",
+      time: true,
+    },
   ],
 };
