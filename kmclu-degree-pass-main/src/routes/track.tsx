@@ -2,12 +2,14 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState, useEffect, useCallback } from "react";
 import { z } from "zod";
 import {
-  listByCredentials,
+  lookupByCredentials,
   initiatePayment,
   findByTrackingCode,
   certificateDownloadUrl,
   type DegreeRequest,
 } from "@/lib/store";
+import { degreeReceiptUrl } from "@/lib/security-api";
+import { useCaptcha } from "@/components/captcha";
 import { useT, tReason } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -43,6 +45,7 @@ export const Route = createFileRoute("/track")({
 function TrackPage() {
   const t = useT();
   const search = Route.useSearch();
+  const captcha = useCaptcha();
   const [requests, setRequests] = useState<DegreeRequest[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [searched, setSearched] = useState(false);
@@ -59,14 +62,20 @@ function TrackPage() {
       setSearched(true);
       setLoading(true);
       try {
-        const found = await listByCredentials(values.enrollment_no, values.roll_no, values.dob);
-        setRequests(found);
-        if (found.length === 0) setError(t("track.err.notFound"));
+        const res = await lookupByCredentials(values.enrollment_no, values.roll_no, values.dob, { headers: captcha.headers() });
+        captcha.reset();
+        if (!res.ok) {
+          setRequests([]);
+          setError(res.error);
+          return;
+        }
+        setRequests(res.data);
+        if (res.data.length === 0) setError(t("track.err.notFound"));
       } finally {
         setLoading(false);
       }
     },
-    [t],
+    [t, captcha],
   );
 
   const [pollExhausted, setPollExhausted] = useState(false);
@@ -99,18 +108,18 @@ function TrackPage() {
     };
   }, [search.t, search.payment]);
 
+  // Credential lookups need a CAPTCHA, so they never run automatically.
+  // After a change, refresh the cards already shown by their tracking codes.
   useEffect(() => {
-    if (search.e && search.r && search.d) {
-      void lookup({ enrollment_no: search.e, roll_no: search.r, dob: search.d });
-    }
     const handler = () => {
-      if (form.enrollment_no && form.roll_no && form.dob) {
-        void listByCredentials(form.enrollment_no, form.roll_no, form.dob).then(setRequests);
-      }
+      if (requests.length === 0) return;
+      void Promise.all(requests.map((r) => findByTrackingCode(r.tracking_code))).then((list) =>
+        setRequests(list.filter((x): x is DegreeRequest => !!x)),
+      );
     };
     window.addEventListener("kmclu:changed", handler);
     return () => window.removeEventListener("kmclu:changed", handler);
-  }, [form.enrollment_no, form.roll_no, form.dob, lookup]);
+  }, [requests]);
 
   return (
     <div className="min-h-screen bg-slate-50/50 text-foreground selection:bg-amber-100 selection:text-amber-900">
@@ -218,6 +227,8 @@ function TrackPage() {
             </div>
           </div>
 
+          <div className="mt-6">{captcha.field}</div>
+
           <div className="mt-6">
             <Button
               type="submit"
@@ -262,7 +273,7 @@ function TrackPage() {
             </div>
 
             {requests.map((r) => (
-              <StatusView key={r.id} r={r} />
+              <StatusView key={r.id} r={r} knownDob={form.dob} />
             ))}
           </div>
         )}
@@ -286,8 +297,9 @@ function TrackPage() {
   );
 }
 
-function StatusView({ r }: { r: DegreeRequest }) {
+function StatusView({ r, knownDob }: { r: DegreeRequest; knownDob?: string }) {
   const t = useT();
+  const [dob, setDob] = useState(knownDob ?? "");
   const [payBusy, setPayBusy] = useState(false);
   const [payError, setPayError] = useState<string | null>(null);
   const deniedStageLabel = r.denied_stage ? t(`stage.${r.denied_stage}`) : "";
@@ -406,12 +418,42 @@ function StatusView({ r }: { r: DegreeRequest }) {
       {r.status === "approved" && (
         <div className="rounded-xl border border-emerald-300 bg-emerald-50/80 p-5 text-sm shadow-2xs">
           <div className="font-bold text-emerald-900">{t("track.ready.generic")}</div>
-          <a
-            href={certificateDownloadUrl(r.id, r.tracking_code)}
-            className="mt-2 inline-flex items-center gap-1.5 font-semibold text-emerald-800 hover:text-emerald-950 underline underline-offset-4"
-          >
-            <span>↓</span> {t("track.download.generic")}
-          </a>
+          {r.certificate_serial && <div className="mt-1 text-xs text-emerald-900">Serial: {r.certificate_serial}</div>}
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div className="grid gap-1">
+              <Label htmlFor={`dob-${r.id}`} className="text-xs text-emerald-900">
+                {t("track.field.dob")} *
+              </Label>
+              <Input id={`dob-${r.id}`} type="date" value={dob} onChange={(e) => setDob(e.target.value)} className="h-9 w-44 bg-white" />
+            </div>
+            {dob ? (
+              <a
+                href={certificateDownloadUrl(r.id, r.tracking_code, dob)}
+                className="inline-flex items-center gap-1.5 font-semibold text-emerald-800 hover:text-emerald-950 underline underline-offset-4"
+              >
+                <span aria-hidden="true">↓</span> {t("track.download.generic")}
+              </a>
+            ) : (
+              <span className="text-xs text-emerald-900">Enter your date of birth to download.</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Fee receipts */}
+      {(r.payments ?? []).filter((p) => p.receipt_no).length > 0 && (
+        <div className="rounded-xl border border-border bg-card p-4 text-sm">
+          <div className="font-semibold">Fee receipts</div>
+          <ul className="mt-2 space-y-1">
+            {(r.payments ?? []).filter((p) => p.receipt_no).map((p) => (
+              <li key={p.order_id}>
+                <a href={degreeReceiptUrl(p.order_id, r.tracking_code)} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">
+                  {p.receipt_no}
+                </a>{" "}
+                · ₹{p.amount.toLocaleString("en-IN")}
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

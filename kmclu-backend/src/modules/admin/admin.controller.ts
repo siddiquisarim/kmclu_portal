@@ -15,7 +15,7 @@ export const listRequests = asyncHandler(async (req: Request, res: Response) => 
 });
 
 export const getRequest = asyncHandler(async (req: Request, res: Response) => {
-  const r = await requestsService.findById(req.params.id);
+  const r = await requestsService.findById(req.params.id, { includeDeleted: true });
   res.json({ data: toStaffRequest(r) });
 });
 
@@ -40,7 +40,8 @@ export const uploadCertificate = asyncHandler(async (req: Request, res: Response
 });
 
 export const deleteRequestHandler = asyncHandler(async (req: Request, res: Response) => {
-  await requestsService.deleteRequest(req, req.params.id);
+  const reason = typeof req.query.reason === "string" ? req.query.reason : (req.body?.reason as string | undefined);
+  await requestsService.deleteRequest(req, req.params.id, reason);
   res.status(204).send();
 });
 
@@ -60,6 +61,7 @@ function toPublicUser(u: any) {
     active: u.active,
     created_at: u.createdAt,
     last_login_at: u.lastLoginAt,
+    totp_enabled: u.totpEnabled ?? false,
   };
 }
 
@@ -90,6 +92,7 @@ export const deleteUser = asyncHandler(async (req: Request, res: Response) => {
 
 // ---- Audit log (read-only, paginated) ----
 
+// Superseded by /api/admin/audit-logs (filters, IST CSV export, chain check). Kept for the existing admin screen.
 export const auditLog = asyncHandler(async (req: Request, res: Response) => {
   const page = Math.max(1, Number(req.query.page ?? 1));
   const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 50)));
@@ -101,5 +104,5 @@ export const auditLog = asyncHandler(async (req: Request, res: Response) => {
     }),
     prisma.auditLog.count(),
   ]);
-  res.json({ data: items, meta: { total, page, pageSize } });
+  res.json({ data: items.map((i) => ({ ...i, seq: i.seq.toString() })), meta: { total, page, pageSize } });
 });

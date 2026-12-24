@@ -5,7 +5,7 @@
 // that actually changes (requests, approvals, accounts) goes through the
 // real backend API (see /kmclu-backend) over `api-client.ts`.
 
-import { apiGet, apiGetPaginated, apiSend, apiUpload, ApiError } from "./api-client";
+import { type RequestOpts, apiGet, apiGetPaginated, apiSend, apiUpload, ApiError } from "./api-client";
 
 export const STAGES = ["hod", "library", "proctor", "payment", "finance", "hostel", "coe"] as const;
 export type Stage = (typeof STAGES)[number];
@@ -185,6 +185,7 @@ export type DegreeRequest = {
   stages: Stage[];
   enrollment_no: string;
   roll_no: string;
+  /** Only returned to staff; the public track view never includes date of birth. */
   dob: string;
   full_name: string;
   course_code: string;
@@ -201,6 +202,8 @@ export type DegreeRequest = {
   created_at: string;
   updated_at: string;
   history: HistoryEntry[];
+  certificate_serial?: string | null;
+  payments?: { order_id: string; receipt_no: string | null; amount: number; paid_at: string | null }[];
 };
 
 // A small event bus so components can react to changes made elsewhere in
@@ -233,6 +236,7 @@ export async function createRequest(
     semesters?: number;
   },
   documents: NewDocument[],
+  opts: RequestOpts = {},
 ): Promise<{ ok: true; request: { id: string; tracking_code: string } } | { ok: false; error: string }> {
   const form = new FormData();
   form.set("service_code", input.service_code);
@@ -252,7 +256,7 @@ export async function createRequest(
   }
   form.set("doc_types", JSON.stringify(docTypes));
   try {
-    const request = await apiUpload<{ id: string; tracking_code: string }>("POST", "/requests", form);
+    const request = await apiUpload<{ id: string; tracking_code: string }>("POST", "/requests", form, opts);
     notifyChanged();
     return { ok: true, request };
   } catch (err) {
@@ -266,6 +270,20 @@ export async function listByCredentials(enrollment_no: string, roll_no: string, 
     return await apiGet<DegreeRequest[]>("/requests/track", { enrollment_no, roll_no, dob });
   } catch {
     return [];
+  }
+}
+
+/** Lookup by enrollment + roll number + DOB. Needs CAPTCHA headers; returns the server's error message. */
+export async function lookupByCredentials(
+  enrollment_no: string,
+  roll_no: string,
+  dob: string,
+  opts: RequestOpts,
+): Promise<{ ok: true; data: DegreeRequest[] } | { ok: false; error: string }> {
+  try {
+    return { ok: true, data: await apiGet<DegreeRequest[]>("/requests/track", { enrollment_no, roll_no, dob }, opts) };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : "Could not look up your requests." };
   }
 }
 
@@ -322,10 +340,10 @@ export async function initiatePayment(
   }
 }
 
-/** Absolute URL for the "download my certificate" link/button. */
-export function certificateDownloadUrl(id: string, tracking_code: string) {
+/** Absolute URL for the "download my certificate" link/button. Date of birth is required as a second check. */
+export function certificateDownloadUrl(id: string, tracking_code: string, dob: string) {
   const base = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
-  return `${base}/documents/${id}/certificate?tracking_code=${encodeURIComponent(tracking_code)}`;
+  return `${base}/documents/${id}/certificate?tracking_code=${encodeURIComponent(tracking_code)}&dob=${encodeURIComponent(dob)}`;
 }
 
 // ---------------------------------------------------------------------------

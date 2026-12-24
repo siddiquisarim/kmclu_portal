@@ -10,21 +10,73 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AccessibilityRouteImport } from './routes/accessibility'
+import { Route as AccountRouteImport } from './routes/account'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as AdminToolsRouteImport } from './routes/admin-tools'
+import { Route as ArchivalRouteImport } from './routes/archival'
+import { Route as ContactRouteImport } from './routes/contact'
+import { Route as CopyrightRouteImport } from './routes/copyright'
+import { Route as DisclaimerRouteImport } from './routes/disclaimer'
 import { Route as EvaluationRouteImport } from './routes/evaluation'
 import { Route as EvaluationDeskRouteImport } from './routes/evaluation-desk'
+import { Route as FeedbackRouteImport } from './routes/feedback'
+import { Route as GrievanceRouteImport } from './routes/grievance'
+import { Route as HelpRouteImport } from './routes/help'
+import { Route as HyperlinkingRouteImport } from './routes/hyperlinking'
+import { Route as LoginRouteImport } from './routes/login'
+import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RequestRouteImport } from './routes/request'
+import { Route as ScreenReaderRouteImport } from './routes/screen-reader'
+import { Route as SitemapRouteImport } from './routes/sitemap'
 import { Route as StaffRouteImport } from './routes/staff'
+import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
+import { Route as VerifyCodeRouteImport } from './routes/verify.$code'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AccessibilityRoute = AccessibilityRouteImport.update({
+  id: '/accessibility',
+  path: '/accessibility',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AccountRoute = AccountRouteImport.update({
+  id: '/account',
+  path: '/account',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminToolsRoute = AdminToolsRouteImport.update({
+  id: '/admin-tools',
+  path: '/admin-tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ArchivalRoute = ArchivalRouteImport.update({
+  id: '/archival',
+  path: '/archival',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CopyrightRoute = CopyrightRouteImport.update({
+  id: '/copyright',
+  path: '/copyright',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DisclaimerRoute = DisclaimerRouteImport.update({
+  id: '/disclaimer',
+  path: '/disclaimer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const EvaluationRoute = EvaluationRouteImport.update({
@@ -37,9 +89,49 @@ const EvaluationDeskRoute = EvaluationDeskRouteImport.update({
   path: '/evaluation-desk',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FeedbackRoute = FeedbackRouteImport.update({
+  id: '/feedback',
+  path: '/feedback',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrievanceRoute = GrievanceRouteImport.update({
+  id: '/grievance',
+  path: '/grievance',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HelpRoute = HelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HyperlinkingRoute = HyperlinkingRouteImport.update({
+  id: '/hyperlinking',
+  path: '/hyperlinking',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PrivacyRoute = PrivacyRouteImport.update({
+  id: '/privacy',
+  path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const RequestRoute = RequestRouteImport.update({
   id: '/request',
   path: '/request',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ScreenReaderRoute = ScreenReaderRouteImport.update({
+  id: '/screen-reader',
+  path: '/screen-reader',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapRoute = SitemapRouteImport.update({
+  id: '/sitemap',
+  path: '/sitemap',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StaffRoute = StaffRouteImport.update({
@@ -47,78 +139,207 @@ const StaffRoute = StaffRouteImport.update({
   path: '/staff',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TermsRoute = TermsRouteImport.update({
+  id: '/terms',
+  path: '/terms',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TrackRoute = TrackRouteImport.update({
   id: '/track',
   path: '/track',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VerifyCodeRoute = VerifyCodeRouteImport.update({
+  id: '/verify/$code',
+  path: '/verify/$code',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/accessibility': typeof AccessibilityRoute
+  '/account': typeof AccountRoute
   '/admin': typeof AdminRoute
+  '/admin-tools': typeof AdminToolsRoute
+  '/archival': typeof ArchivalRoute
+  '/contact': typeof ContactRoute
+  '/copyright': typeof CopyrightRoute
+  '/disclaimer': typeof DisclaimerRoute
   '/evaluation': typeof EvaluationRoute
   '/evaluation-desk': typeof EvaluationDeskRoute
+  '/feedback': typeof FeedbackRoute
+  '/grievance': typeof GrievanceRoute
+  '/help': typeof HelpRoute
+  '/hyperlinking': typeof HyperlinkingRoute
+  '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/request': typeof RequestRoute
+  '/screen-reader': typeof ScreenReaderRoute
+  '/sitemap': typeof SitemapRoute
   '/staff': typeof StaffRoute
+  '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/verify/$code': typeof VerifyCodeRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/accessibility': typeof AccessibilityRoute
+  '/account': typeof AccountRoute
   '/admin': typeof AdminRoute
+  '/admin-tools': typeof AdminToolsRoute
+  '/archival': typeof ArchivalRoute
+  '/contact': typeof ContactRoute
+  '/copyright': typeof CopyrightRoute
+  '/disclaimer': typeof DisclaimerRoute
   '/evaluation': typeof EvaluationRoute
   '/evaluation-desk': typeof EvaluationDeskRoute
+  '/feedback': typeof FeedbackRoute
+  '/grievance': typeof GrievanceRoute
+  '/help': typeof HelpRoute
+  '/hyperlinking': typeof HyperlinkingRoute
+  '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/request': typeof RequestRoute
+  '/screen-reader': typeof ScreenReaderRoute
+  '/sitemap': typeof SitemapRoute
   '/staff': typeof StaffRoute
+  '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/verify/$code': typeof VerifyCodeRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/accessibility': typeof AccessibilityRoute
+  '/account': typeof AccountRoute
   '/admin': typeof AdminRoute
+  '/admin-tools': typeof AdminToolsRoute
+  '/archival': typeof ArchivalRoute
+  '/contact': typeof ContactRoute
+  '/copyright': typeof CopyrightRoute
+  '/disclaimer': typeof DisclaimerRoute
   '/evaluation': typeof EvaluationRoute
   '/evaluation-desk': typeof EvaluationDeskRoute
+  '/feedback': typeof FeedbackRoute
+  '/grievance': typeof GrievanceRoute
+  '/help': typeof HelpRoute
+  '/hyperlinking': typeof HyperlinkingRoute
+  '/login': typeof LoginRoute
+  '/privacy': typeof PrivacyRoute
   '/request': typeof RequestRoute
+  '/screen-reader': typeof ScreenReaderRoute
+  '/sitemap': typeof SitemapRoute
   '/staff': typeof StaffRoute
+  '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
+  '/verify/$code': typeof VerifyCodeRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/accessibility'
+    | '/account'
     | '/admin'
+    | '/admin-tools'
+    | '/archival'
+    | '/contact'
+    | '/copyright'
+    | '/disclaimer'
     | '/evaluation'
     | '/evaluation-desk'
+    | '/feedback'
+    | '/grievance'
+    | '/help'
+    | '/hyperlinking'
+    | '/login'
+    | '/privacy'
     | '/request'
+    | '/screen-reader'
+    | '/sitemap'
     | '/staff'
+    | '/terms'
     | '/track'
+    | '/verify/$code'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/accessibility'
+    | '/account'
     | '/admin'
+    | '/admin-tools'
+    | '/archival'
+    | '/contact'
+    | '/copyright'
+    | '/disclaimer'
     | '/evaluation'
     | '/evaluation-desk'
+    | '/feedback'
+    | '/grievance'
+    | '/help'
+    | '/hyperlinking'
+    | '/login'
+    | '/privacy'
     | '/request'
+    | '/screen-reader'
+    | '/sitemap'
     | '/staff'
+    | '/terms'
     | '/track'
+    | '/verify/$code'
   id:
     | '__root__'
     | '/'
+    | '/accessibility'
+    | '/account'
     | '/admin'
+    | '/admin-tools'
+    | '/archival'
+    | '/contact'
+    | '/copyright'
+    | '/disclaimer'
     | '/evaluation'
     | '/evaluation-desk'
+    | '/feedback'
+    | '/grievance'
+    | '/help'
+    | '/hyperlinking'
+    | '/login'
+    | '/privacy'
     | '/request'
+    | '/screen-reader'
+    | '/sitemap'
     | '/staff'
+    | '/terms'
     | '/track'
+    | '/verify/$code'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AccessibilityRoute: typeof AccessibilityRoute
+  AccountRoute: typeof AccountRoute
   AdminRoute: typeof AdminRoute
+  AdminToolsRoute: typeof AdminToolsRoute
+  ArchivalRoute: typeof ArchivalRoute
+  ContactRoute: typeof ContactRoute
+  CopyrightRoute: typeof CopyrightRoute
+  DisclaimerRoute: typeof DisclaimerRoute
   EvaluationRoute: typeof EvaluationRoute
   EvaluationDeskRoute: typeof EvaluationDeskRoute
+  FeedbackRoute: typeof FeedbackRoute
+  GrievanceRoute: typeof GrievanceRoute
+  HelpRoute: typeof HelpRoute
+  HyperlinkingRoute: typeof HyperlinkingRoute
+  LoginRoute: typeof LoginRoute
+  PrivacyRoute: typeof PrivacyRoute
   RequestRoute: typeof RequestRoute
+  ScreenReaderRoute: typeof ScreenReaderRoute
+  SitemapRoute: typeof SitemapRoute
   StaffRoute: typeof StaffRoute
+  TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
+  VerifyCodeRoute: typeof VerifyCodeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -130,11 +351,60 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/accessibility': {
+      id: '/accessibility'
+      path: '/accessibility'
+      fullPath: '/accessibility'
+      preLoaderRoute: typeof AccessibilityRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/account': {
+      id: '/account'
+      path: '/account'
+      fullPath: '/account'
+      preLoaderRoute: typeof AccountRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin': {
       id: '/admin'
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin-tools': {
+      id: '/admin-tools'
+      path: '/admin-tools'
+      fullPath: '/admin-tools'
+      preLoaderRoute: typeof AdminToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/archival': {
+      id: '/archival'
+      path: '/archival'
+      fullPath: '/archival'
+      preLoaderRoute: typeof ArchivalRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/copyright': {
+      id: '/copyright'
+      path: '/copyright'
+      fullPath: '/copyright'
+      preLoaderRoute: typeof CopyrightRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/disclaimer': {
+      id: '/disclaimer'
+      path: '/disclaimer'
+      fullPath: '/disclaimer'
+      preLoaderRoute: typeof DisclaimerRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/evaluation': {
@@ -151,11 +421,67 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EvaluationDeskRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/feedback': {
+      id: '/feedback'
+      path: '/feedback'
+      fullPath: '/feedback'
+      preLoaderRoute: typeof FeedbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grievance': {
+      id: '/grievance'
+      path: '/grievance'
+      fullPath: '/grievance'
+      preLoaderRoute: typeof GrievanceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/help': {
+      id: '/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof HelpRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/hyperlinking': {
+      id: '/hyperlinking'
+      path: '/hyperlinking'
+      fullPath: '/hyperlinking'
+      preLoaderRoute: typeof HyperlinkingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/privacy': {
+      id: '/privacy'
+      path: '/privacy'
+      fullPath: '/privacy'
+      preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/request': {
       id: '/request'
       path: '/request'
       fullPath: '/request'
       preLoaderRoute: typeof RequestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/screen-reader': {
+      id: '/screen-reader'
+      path: '/screen-reader'
+      fullPath: '/screen-reader'
+      preLoaderRoute: typeof ScreenReaderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap': {
+      id: '/sitemap'
+      path: '/sitemap'
+      fullPath: '/sitemap'
+      preLoaderRoute: typeof SitemapRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/staff': {
@@ -165,6 +491,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StaffRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/terms': {
+      id: '/terms'
+      path: '/terms'
+      fullPath: '/terms'
+      preLoaderRoute: typeof TermsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/track': {
       id: '/track'
       path: '/track'
@@ -172,17 +505,41 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TrackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/verify/$code': {
+      id: '/verify/$code'
+      path: '/verify/$code'
+      fullPath: '/verify/$code'
+      preLoaderRoute: typeof VerifyCodeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AccessibilityRoute: AccessibilityRoute,
+  AccountRoute: AccountRoute,
   AdminRoute: AdminRoute,
+  AdminToolsRoute: AdminToolsRoute,
+  ArchivalRoute: ArchivalRoute,
+  ContactRoute: ContactRoute,
+  CopyrightRoute: CopyrightRoute,
+  DisclaimerRoute: DisclaimerRoute,
   EvaluationRoute: EvaluationRoute,
   EvaluationDeskRoute: EvaluationDeskRoute,
+  FeedbackRoute: FeedbackRoute,
+  GrievanceRoute: GrievanceRoute,
+  HelpRoute: HelpRoute,
+  HyperlinkingRoute: HyperlinkingRoute,
+  LoginRoute: LoginRoute,
+  PrivacyRoute: PrivacyRoute,
   RequestRoute: RequestRoute,
+  ScreenReaderRoute: ScreenReaderRoute,
+  SitemapRoute: SitemapRoute,
   StaffRoute: StaffRoute,
+  TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
+  VerifyCodeRoute: VerifyCodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

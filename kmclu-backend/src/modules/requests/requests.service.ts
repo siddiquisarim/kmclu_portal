@@ -1,9 +1,14 @@
+import path from "node:path";
+import crypto from "node:crypto";
 import type { Request as ExpressRequest } from "express";
-import { Prisma, type Stage, type RequestStatus } from "@prisma/client";
+import { Prisma, type Stage, type RequestStatus, type DegreeRequest } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
+import { env, publicPortalUrl } from "../../config/env";
 import { ApiError } from "../../utils/apiError";
 import { generateTrackingCode } from "../../utils/tokens";
-import { audit } from "../audit/audit.service";
+import { nextSequence } from "../../lib/sequence";
+import { sha256File } from "../../middleware/upload";
+import { audit, auditTx } from "../audit/audit.service";
 import { findMatchingStudent } from "../students/students.service";
 import {
   DENIAL_REASONS,
@@ -86,6 +91,7 @@ export async function createRequest(
       rollNo: { equals: input.roll_no.trim(), mode: "insensitive" },
       serviceCode: service.code,
       status: "pending",
+      deletedAt: null,
     },
   });
   if (existing) {
@@ -154,10 +160,15 @@ export async function findByTrackingOrCredentials(input: {
   roll_no?: string;
   dob?: string;
 }) {
+  const include = {
+    documents: true,
+    approvals: { orderBy: { createdAt: "asc" as const } },
+    paymentOrders: { where: { status: "paid" as const }, select: { id: true, receiptNo: true, amount: true, paidAt: true } },
+  };
   if (input.tracking_code) {
-    const r = await prisma.degreeRequest.findUnique({
-      where: { trackingCode: input.tracking_code.trim().toUpperCase() },
-      include: { documents: true, approvals: { orderBy: { createdAt: "asc" } } },
+    const r = await prisma.degreeRequest.findFirst({
+      where: { trackingCode: input.tracking_code.trim().toUpperCase(), deletedAt: null },
+      include,
     });
     return r ? [r] : [];
   }
@@ -166,19 +177,35 @@ export async function findByTrackingOrCredentials(input: {
       enrollmentNo: { equals: input.enrollment_no!.trim(), mode: "insensitive" },
       rollNo: { equals: input.roll_no!.trim(), mode: "insensitive" },
       dob: new Date(input.dob!),
+      deletedAt: null,
     },
-    include: { documents: true, approvals: { orderBy: { createdAt: "asc" } } },
+    include,
     orderBy: { createdAt: "desc" },
   });
 }
 
-export async function findById(id: string) {
+/** Staff/admin view. Soft-deleted requests are hidden unless includeDeleted (admin audit view). */
+export async function findById(id: string, opts: { includeDeleted?: boolean } = {}) {
   const r = await prisma.degreeRequest.findUnique({
     where: { id },
     include: { documents: true, approvals: { orderBy: { createdAt: "asc" }, include: { actor: { select: { name: true } } } } },
   });
-  if (!r) throw ApiError.notFound("Request not found");
+  if (!r || (r.deletedAt && !opts.includeDeleted)) throw ApiError.notFound("Request not found");
   return r;
+}
+
+/**
+ * Least privilege for uploaded documents: admin always; HOD only for their
+ * department; every other role only for requests whose route includes that
+ * role AND has reached (or passed) that role's stage.
+ */
+export function canViewRequestDocuments(user: { role: string; department: string | null }, r: Pick<DegreeRequest, "stages" | "currentStage" | "departmentCode">) {
+  if (user.role === "admin") return true;
+  if (user.role === "hod") return user.department === r.departmentCode && r.stages.includes("hod" as Stage);
+  const own = r.stages.indexOf(user.role as Stage);
+  if (own === -1) return false;
+  const current = r.currentStage === "done" ? r.stages.length : r.stages.indexOf(r.currentStage);
+  return own <= current;
 }
 
 /** Queue for a generic stage (library/proctor/finance/hostel/coe). */
@@ -191,7 +218,8 @@ export function listForHod(departmentCode: string, page: number, pageSize: numbe
   return paginatedList({ status: "pending", currentStage: "hod", departmentCode }, page, pageSize);
 }
 
-async function paginatedList(where: Prisma.DegreeRequestWhereInput, page: number, pageSize: number) {
+async function paginatedList(whereIn: Prisma.DegreeRequestWhereInput, page: number, pageSize: number) {
+  const where: Prisma.DegreeRequestWhereInput = { ...whereIn, deletedAt: null };
   const [items, total] = await Promise.all([
     prisma.degreeRequest.findMany({
       where,
@@ -274,7 +302,10 @@ export async function actOn(
       if (certificate) {
         data.certificateName = certificate.name;
         data.certificateFilePath = certificate.storedPath;
+        data.certificateChecksum = sha256File(path.join(path.resolve(env.CERTIFICATE_DIR), certificate.storedPath));
       }
+      if (!existing.certificateSerial) Object.assign(data, await newCertificateSerial(tx, existing.serviceCode));
+      data.certificateIssuedAt = new Date();
     }
 
     const row = await tx.degreeRequest.update({ where: { id }, data });
@@ -291,29 +322,124 @@ export async function actOn(
     return row;
   });
 
-  await audit(req, "request_action", { entity: "DegreeRequest", entityId: id, meta: { stage, action } });
+  await audit(req, "request_action", { entity: "DegreeRequest", entityId: id, meta: { stage, action, certificateSerial: updated.certificateSerial ?? null } });
   return updated;
 }
 
-export async function markPaid(req: ExpressRequest, id: string, reference?: string) {
-  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-    const existing = await tx.degreeRequest.findUnique({ where: { id } });
-    if (!existing) throw ApiError.notFound("Request not found");
-    if (existing.currentStage !== "payment") throw ApiError.conflict("Payment is not due for this request.");
+// ---------------------------------------------------------------------------
+// Certificate serial numbers + public verification
+// ---------------------------------------------------------------------------
 
-    const next = nextStage(existing.stages, "payment");
-    const updated = await tx.degreeRequest.update({ where: { id }, data: { currentStage: next } });
-    await tx.requestApproval.create({
-      data: {
-        requestId: id,
-        stage: "payment",
-        action: "approved",
-        reason: reference ? `Payment reference ${reference}` : undefined,
-        actorIp: req.ip,
-      },
-    });
-    return updated;
+const VERIFY_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+function randomVerifyCode(len = 12) {
+  const bytes = crypto.randomBytes(len);
+  return Array.from(bytes, (b) => VERIFY_ALPHABET[b % VERIFY_ALPHABET.length]).join("");
+}
+
+/** KMCLU/TRANSFER-CERTIFICATE/2026/000042 — from a database sequence, never typed by staff. */
+async function newCertificateSerial(tx: Prisma.TransactionClient, serviceCode: string) {
+  const year = new Date(Date.now() + 330 * 60_000).getUTCFullYear();
+  const n = await nextSequence(`cert:${serviceCode}:${year}`, tx);
+  const code = serviceCode.toUpperCase().replace(/[^A-Z0-9]+/g, "-");
+  return { certificateSerial: `KMCLU/${code}/${year}/${String(n).padStart(6, "0")}`, certificateVerifyCode: randomVerifyCode() };
+}
+
+export function verifyUrl(code: string) {
+  return `${publicPortalUrl}/verify/${code}`;
+}
+
+/**
+ * COE calls this before generating the certificate PDF so the serial and the
+ * QR verification link can be printed on it. Idempotent: returns the same
+ * serial on every call for the same request.
+ */
+export async function issueCertificateSerial(req: ExpressRequest, id: string) {
+  const result = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const r = await tx.degreeRequest.findUnique({ where: { id } });
+    if (!r || r.deletedAt) throw ApiError.notFound("Request not found");
+    if (r.status !== "pending" || r.currentStage !== "coe") throw ApiError.conflict("A serial can only be issued at the COE stage.");
+    if (r.certificateSerial && r.certificateVerifyCode) return { serial: r.certificateSerial, code: r.certificateVerifyCode, created: false };
+    const fresh = await newCertificateSerial(tx, r.serviceCode);
+    await tx.degreeRequest.update({ where: { id }, data: fresh });
+    await auditTx(tx, req, "certificate_serial_issued", { entity: "DegreeRequest", entityId: id, meta: { serial: fresh.certificateSerial } });
+    return { serial: fresh.certificateSerial, code: fresh.certificateVerifyCode, created: true };
   });
+  return { serial: result.serial, verify_url: verifyUrl(result.code) };
+}
+
+/** Public: confirms a certificate is genuine. Shows only what is printed on the certificate itself. */
+export async function verifyCertificate(req: ExpressRequest, code: string) {
+  const r = await prisma.degreeRequest.findUnique({ where: { certificateVerifyCode: code.trim().toUpperCase() } });
+  const valid = !!r && r.status === "approved" && !r.deletedAt;
+  await audit(req, "certificate_verified", { entity: "DegreeRequest", entityId: r?.id, meta: { code: code.slice(0, 20), valid } });
+  if (!valid || !r) return { valid: false as const };
+  return {
+    valid: true as const,
+    serial: r.certificateSerial,
+    document: r.serviceName,
+    full_name: r.fullName,
+    enrollment_no: r.enrollmentNo,
+    course: r.courseName,
+    issued_on: r.certificateIssuedAt?.toISOString().slice(0, 10) ?? null,
+    fingerprint: r.certificateChecksum ? r.certificateChecksum.slice(0, 16).toUpperCase() : null,
+  };
+}
+
+/**
+ * Moves a request past the payment stage inside the caller's transaction
+ * (payments.service settleOrder). Returns false — instead of throwing — when
+ * the request can no longer take the payment (already paid, denied, deleted),
+ * so the money is recorded and flagged for refund rather than lost.
+ */
+export async function markPaidTx(tx: Prisma.TransactionClient, req: ExpressRequest, id: string, receiptNo: string): Promise<boolean> {
+  const existing = await tx.degreeRequest.findUnique({ where: { id } });
+  if (!existing || existing.deletedAt || existing.status !== "pending" || existing.currentStage !== "payment") return false;
+
+  const next = nextStage(existing.stages, "payment");
+  const moved = await tx.degreeRequest.updateMany({
+    where: { id, status: "pending", currentStage: "payment" },
+    data: { currentStage: next },
+  });
+  if (moved.count !== 1) return false;
+  await tx.requestApproval.create({
+    data: { requestId: id, stage: "payment", action: "approved", reason: `Payment received, receipt ${receiptNo}`, actorIp: req.ip },
+  });
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Admin overrides — guarded so they cannot skip payment or rewrite a paid fee
+// ---------------------------------------------------------------------------
+
+function snapshot(r: DegreeRequest) {
+  return {
+    status: r.status,
+    currentStage: r.currentStage,
+    deniedStage: r.deniedStage,
+    denialReason: r.denialReason,
+    fee: r.fee,
+    fullName: r.fullName,
+    enrollmentNo: r.enrollmentNo,
+    rollNo: r.rollNo,
+    dob: r.dob.toISOString().slice(0, 10),
+    email: r.email,
+    phone: r.phone,
+  };
+}
+
+function isPastPayment(stages: Stage[], stage: Stage) {
+  if (!stages.includes("payment" as Stage)) return false;
+  if (stage === "done") return true;
+  return stages.indexOf(stage) > stages.indexOf("payment" as Stage);
+}
+
+async function assertPaymentRespected(tx: Prisma.TransactionClient, row: DegreeRequest) {
+  if (row.fee <= 0 || row.status === "denied" || !isPastPayment(row.stages, row.currentStage)) return;
+  const paid = await tx.paymentOrder.count({ where: { requestId: row.id, status: "paid" } });
+  if (paid === 0) {
+    throw ApiError.conflict("This request has a fee and no verified payment. It cannot be moved past the payment stage or approved.");
+  }
 }
 
 export async function adminUpdate(req: ExpressRequest, id: string, patch: Record<string, unknown>) {
@@ -342,15 +468,13 @@ export async function adminUpdate(req: ExpressRequest, id: string, patch: Record
 
   const updated = await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
     const existing = await tx.degreeRequest.findUnique({ where: { id } });
-    if (!existing) throw ApiError.notFound("Request not found");
+    if (!existing || existing.deletedAt) throw ApiError.notFound("Request not found");
 
-    const before = {
-  status: existing.status,
-  currentStage: existing.currentStage,
-  deniedStage: existing.deniedStage,
-  denialReason: existing.denialReason,
-  fee: existing.fee,
-};
+    if (patch.fee !== undefined && patch.fee !== existing.fee) {
+      const paid = await tx.paymentOrder.count({ where: { requestId: id, status: "paid" } });
+      if (paid > 0) throw ApiError.conflict("The fee cannot be changed after it has been paid.");
+    }
+    const before = snapshot(existing);
 
     let row = await tx.degreeRequest.update({ where: { id }, data });
 
@@ -374,14 +498,15 @@ export async function adminUpdate(req: ExpressRequest, id: string, patch: Record
         data: { deniedStage: row.currentStage === "done" ? (row.stages[row.stages.length - 1] as Stage) : row.currentStage },
       });
     }
-    return {row,before};
+    await assertPaymentRespected(tx, row);
+    await auditTx(tx, req, "request_admin_update", {
+      entity: "DegreeRequest",
+      entityId: id,
+      meta: { before, after: snapshot(row), requested: patch } as Prisma.InputJsonValue,
+    });
+    return row;
   });
-await audit(req, "request_admin_update", {
-    entity: "DegreeRequest",
-    entityId: id,
-    meta: { before: updated.before, after: patch } as Prisma.InputJsonValue,
-  });
-  return updated.row;
+  return updated;
 }
 
 export async function adminAttachCertificate(
@@ -404,39 +529,60 @@ export async function adminAttachCertificate(
 }
 
 export async function adminSetStage(req: ExpressRequest, id: string, stage: Stage) {
-  const updated = await prisma.degreeRequest.update({
-    where: { id },
-    data: {
-      currentStage: stage,
-      status: stage === "done" ? "approved" : "pending",
-      deniedStage: null,
-      denialReason: null,
-    },
+  return prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const existing = await tx.degreeRequest.findUnique({ where: { id } });
+    if (!existing || existing.deletedAt) throw ApiError.notFound("Request not found");
+    const row = await tx.degreeRequest.update({
+      where: { id },
+      data: {
+        currentStage: stage,
+        status: stage === "done" ? "approved" : "pending",
+        deniedStage: null,
+        denialReason: null,
+        ...(stage === "done" && !existing.downloadUrl ? { downloadUrl: `/api/documents/${id}/certificate` } : {}),
+      },
+    });
+    await assertPaymentRespected(tx, row);
+    await auditTx(tx, req, "request_admin_stage_override", {
+      entity: "DegreeRequest",
+      entityId: id,
+      meta: { before: snapshot(existing), after: snapshot(row) } as Prisma.InputJsonValue,
+    });
+    return row;
   });
-  if (stage === "done" && !updated.downloadUrl) {
-    await prisma.degreeRequest.update({ where: { id }, data: { downloadUrl: `/api/documents/${id}/certificate` } });
-  }
-  await audit(req, "request_admin_stage_override", { entity: "DegreeRequest", entityId: id, meta: { stage } });
-  return prisma.degreeRequest.findUniqueOrThrow({ where: { id } });
 }
 
-export async function deleteRequest(req: ExpressRequest, id: string) {
-  const existing = await prisma.degreeRequest.findUnique({ where: { id } });
-  if (!existing) throw ApiError.notFound("Request not found");
-  await prisma.degreeRequest.delete({ where: { id } });
-  await audit(req, "request_deleted", { entity: "DegreeRequest", entityId: id });
+/**
+ * Soft delete. Nothing is physically removed: approvals, documents and the
+ * audit trail stay as evidence. Paid requests cannot be deleted at all.
+ */
+export async function deleteRequest(req: ExpressRequest, id: string, reason?: string) {
+  await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
+    const existing = await tx.degreeRequest.findUnique({ where: { id } });
+    if (!existing || existing.deletedAt) throw ApiError.notFound("Request not found");
+    const paid = await tx.paymentOrder.count({ where: { requestId: id, status: "paid" } });
+    if (paid > 0) throw ApiError.conflict("A request with a verified payment cannot be deleted. Deny it instead and refund if required.");
+    await tx.degreeRequest.update({
+      where: { id },
+      data: { deletedAt: new Date(), deletedById: req.user!.sub, deleteReason: reason?.slice(0, 300) ?? null },
+    });
+    await auditTx(tx, req, "request_soft_deleted", { entity: "DegreeRequest", entityId: id, meta: { reason: reason ?? null, before: snapshot(existing) } });
+  });
 }
 
 export async function stats() {
+  const live = { deletedAt: null };
   const [total, pending, approved, denied, feeAgg, byStageRaw] = await Promise.all([
-    prisma.degreeRequest.count(),
-    prisma.degreeRequest.count({ where: { status: "pending" } }),
-    prisma.degreeRequest.count({ where: { status: "approved" } }),
-    prisma.degreeRequest.count({ where: { status: "denied" } }),
-    prisma.degreeRequest.aggregate({ _sum: { fee: true } }),
+    prisma.degreeRequest.count({ where: live }),
+    prisma.degreeRequest.count({ where: { ...live, status: "pending" } }),
+    prisma.degreeRequest.count({ where: { ...live, status: "approved" } }),
+    prisma.degreeRequest.count({ where: { ...live, status: "denied" } }),
+    // Revenue = money actually received (verified gateway payments), not the
+    // sum of fees on every request (which counted unpaid and denied ones).
+    prisma.paymentOrder.aggregate({ where: { status: "paid", requestId: { not: null } }, _sum: { amount: true } }),
     prisma.degreeRequest.groupBy({
       by: ["currentStage"],
-      where: { status: "pending" },
+      where: { ...live, status: "pending" },
       _count: { _all: true },
     }),
   ]);
@@ -444,5 +590,5 @@ export async function stats() {
   for (const row of byStageRaw) {
     if (row.currentStage !== "done") byStage[row.currentStage as StageCode] = row._count._all;
   }
-  return { total, pending, approved, denied, fees: feeAgg._sum.fee ?? 0, by_stage: byStage };
+  return { total, pending, approved, denied, fees: feeAgg._sum.amount ?? 0, by_stage: byStage };
 }

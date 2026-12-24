@@ -3,7 +3,9 @@ import { asyncHandler } from "../../utils/asyncHandler";
 import { ApiError } from "../../utils/apiError";
 import * as paymentsService from "./payments.service";
 import { prisma } from "../../lib/prisma";
-import { signMockPayload } from "./payments.gateway.mock";
+import { recordMockOutcome, signMockPayload } from "./payments.gateway.mock";
+import { buildReceiptPdf } from "./payments.receipt";
+import { audit } from "../audit/audit.service";
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -55,9 +57,15 @@ export const mockCheckoutResolve = asyncHandler(async (req: Request, res: Respon
   });
   if (!order) throw ApiError.notFound("Unknown order.");
 
+  // Tell the simulated bank the outcome first, so the double verification
+  // (fetchStatus) in settleOrder() sees the same thing a real bank would.
+  const paid = outcome === "success";
+  const txnId = `MOCKTXN${Date.now()}`;
+  await recordMockOutcome(orderId, paid ? { status: "paid", amount: order.amount, gatewayTxnId: txnId, bankRef: `MOCKBANK${Date.now()}`, paymentMode: "UPI (simulated)" } : { status: "failed" });
+
   // Still goes through the real signature check and idempotency logic,
   // just called directly instead of over HTTP to ourselves.
-  const payload = JSON.stringify({ orderId, status: outcome === "success" ? "paid" : "failed" });
+  const payload = JSON.stringify({ orderId, status: paid ? "paid" : "failed", amount: order.amount, txnId });
   await paymentsService.handleWebhook(req, Buffer.from(payload, "utf8"), signMockPayload(payload));
 
   const flag = outcome === "success" ? "success" : "failed";
@@ -65,4 +73,17 @@ export const mockCheckoutResolve = asyncHandler(async (req: Request, res: Respon
     return res.redirect(303, `/track?t=${encodeURIComponent(order.request.trackingCode)}&payment=${flag}`);
   }
   res.redirect(303, `/evaluation?payment=${flag}`);
+});
+
+/** Public e-receipt for a degree-request payment. Needs the request's tracking code. */
+export const degreeReceipt = asyncHandler(async (req: Request, res: Response) => {
+  const trackingCode = String(req.query.tracking_code ?? "").trim().toUpperCase();
+  const order = await prisma.paymentOrder.findUnique({ where: { id: req.params.orderId }, include: { request: { select: { trackingCode: true } } } });
+  if (!order || !order.request || order.request.trackingCode !== trackingCode) throw ApiError.notFound("Receipt not found.");
+  const { pdf, filename } = await buildReceiptPdf(order.id);
+  await audit(req, "receipt_downloaded", { entity: "PaymentOrder", entityId: order.id });
+  res.setHeader("Content-Type", "application/pdf");
+  res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+  res.setHeader("Cache-Control", "no-store");
+  res.send(pdf);
 });

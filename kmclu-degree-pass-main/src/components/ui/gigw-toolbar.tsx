@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
 
 type FontSize = "sm" | "base" | "lg";
 type Contrast = "normal" | "high";
@@ -17,9 +18,33 @@ const AccessibilityContext = createContext<AccessibilityContextType>({
   toggleContrast: () => {},
 });
 
+const PREFS_KEY = "kmclu.a11y";
+
 export function AccessibilityProvider({ children }: { children: React.ReactNode }) {
   const [fontSize, setFontSize] = useState<FontSize>("base");
   const [contrast, setContrast] = useState<Contrast>("normal");
+  const [loaded, setLoaded] = useState(false);
+
+  // Remember the visitor's text size and contrast between visits (GIGW).
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}");
+      if (saved.fontSize === "sm" || saved.fontSize === "base" || saved.fontSize === "lg") setFontSize(saved.fontSize);
+      if (saved.contrast === "high" || saved.contrast === "normal") setContrast(saved.contrast);
+    } catch {
+      // storage unavailable — defaults are fine
+    }
+    setLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify({ fontSize, contrast }));
+    } catch {
+      // ignore
+    }
+  }, [fontSize, contrast, loaded]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -69,8 +94,8 @@ export function GigwToolbar() {
             </span>
           </div>
 
-          {/* GIGW Accessibility & Language Tools */}
-          <div className="flex items-center gap-4">
+          {/* GIGW Accessibility & Language Tools (right padding leaves room for the docked language toggle) */}
+          <div className="flex items-center gap-4 sm:pr-32">
             {/* Font Size Adjusters */}
             <div
               className="flex items-center gap-1 border-r border-slate-700 pr-3"
@@ -124,12 +149,12 @@ export function GigwToolbar() {
             </button>
 
             {/* Screen Reader Access link */}
-            <a
-              href="#accessibility"
-              className="hidden sm:inline-block text-slate-400 hover:text-white"
-            >
+            <Link to="/screen-reader" className="hidden sm:inline-block text-slate-400 hover:text-white">
               Screen Reader Access
-            </a>
+            </Link>
+            <Link to="/sitemap" className="hidden sm:inline-block text-slate-400 hover:text-white">
+              Sitemap
+            </Link>
           </div>
         </div>
       </div>

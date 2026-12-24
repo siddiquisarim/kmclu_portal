@@ -86,24 +86,44 @@ enum AuditAction {
   payment_verified
   payment_failed
   student_roster_imported
-//        course_updated
-//        student_login_otp_sent
-//        student_login_success
-//        student_login_failed
-//        student_logout
-//        evaluation_copy_requested
-//        evaluation_challenge_requested
-//        evaluation_payment_order_created
-//        evaluation_paid
-//        evaluation_duplicate_payment
-//        evaluation_confirmed
-//        evaluation_scan_uploaded
-//        evaluation_scan_viewed
-//        evaluation_copy_downloaded
-//        evaluation_rejected
-//        evaluation_settings_changed
-//        evaluation_papers_imported
-//        evaluation_export_downloaded
+  course_updated
+  student_login_otp_sent
+  student_login_success
+  student_login_failed
+  student_logout
+  evaluation_copy_requested
+  evaluation_challenge_requested
+  evaluation_payment_order_created
+  evaluation_paid
+  evaluation_duplicate_payment
+  evaluation_confirmed
+  evaluation_scan_uploaded
+  evaluation_scan_viewed
+  evaluation_copy_downloaded
+  evaluation_rejected
+  evaluation_settings_changed
+  evaluation_papers_imported
+  evaluation_export_downloaded
+  mfa_enabled
+  mfa_disabled
+  mfa_failed
+  mfa_recovery_code_used
+  account_deactivated
+  request_soft_deleted
+  certificate_serial_issued
+  certificate_verified
+  payment_amount_mismatch
+  payment_status_checked
+  payment_duplicate
+  receipt_downloaded
+  refund_initiated
+  refund_completed
+  refund_failed
+  reconciliation_run
+  finance_export_downloaded
+  feedback_submitted
+  upload_virus_detected
+  captcha_failed
 }
 
 // ---------------------------------------------------------------------------
@@ -128,9 +148,17 @@ model User {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  refreshTokens   RefreshToken[]
-  approvals       RequestApproval[]
-  auditLogs       AuditLog[]
+  // Security hardening: password age/history and TOTP two-step login.
+  passwordChangedAt DateTime @default(now())
+  totpEnabled       Boolean  @default(false)
+  totpSecretEnc     String?  // AES-256-GCM encrypted with MFA_ENCRYPTION_KEY
+  totpLastStep      Int?     // last accepted 30s time step — blocks code replay
+  recoveryCodeHashes String[] @default([])
+
+  refreshTokens    RefreshToken[]
+  approvals        RequestApproval[]
+  auditLogs        AuditLog[]
+  passwordHistory  PasswordHistory[]
 
   @@index([role])
   @@index([departmentCode])
@@ -147,6 +175,7 @@ model RefreshToken {
   revokedAt   DateTime?
   replacedBy  String?
   createdAt   DateTime @default(now())
+  sessionStartedAt DateTime @default(now()) // carried across rotations: absolute session limit
 
   @@index([userId])
   @@index([expiresAt])
@@ -170,11 +199,10 @@ model Course {
   departmentCode String?     // null = imported from roster, not yet mapped to a department
   source         String?     // <-- ADD THIS IF NEEDED
   active         Boolean     @default(true)
-  papers   Paper[]
-
 
   requests DegreeRequest[]
-  students Student[]    
+  students Student[]
+  papers   Paper[]
 }
 
 model Service {
@@ -228,6 +256,15 @@ model DegreeRequest {
   downloadUrl        String?
   certificateName    String?
   certificateFilePath String?
+  certificateSerial   String?   @unique // issued by the server, never typed by staff
+  certificateVerifyCode String? @unique // public QR verification code
+  certificateIssuedAt DateTime?
+  certificateChecksum String?   // sha256 of the issued file
+
+  // Soft delete — rows are never physically removed (audit evidence).
+  deletedAt     DateTime?
+  deletedById   String?
+  deleteReason  String?
 
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
@@ -242,6 +279,7 @@ model DegreeRequest {
   @@index([departmentCode, status, currentStage])
   @@index([enrollmentNo, rollNo])
   @@index([createdAt])
+  @@index([deletedAt])
 }
 
 model AttachedDocument {
@@ -291,6 +329,11 @@ model AuditLog {
   userAgent  String?
   meta       Json?
   createdAt  DateTime    @default(now())
+  // Tamper evidence: each row stores the hash of the previous row.
+  // Recompute with `npm run audit:verify`.
+  seq        BigInt      @unique @default(autoincrement())
+  prevHash   String?
+  hash       String?
 
   @@index([action])
   @@index([entity, entityId])
@@ -320,6 +363,7 @@ model Student {
   importBatch    String
   importedAt     DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+
   evaluationRequests EvaluationRequest[]
   otps               StudentOtp[]
 
@@ -332,10 +376,10 @@ model Student {
 
 model PaymentOrder {
   id                String             @id @default(uuid())
-   request             DegreeRequest?     @relation(fields: [requestId], references: [id])
- requestId           String?
- evaluationRequest   EvaluationRequest? @relation(fields: [evaluationRequestId], references: [id])
- evaluationRequestId String?
+  request             DegreeRequest?     @relation(fields: [requestId], references: [id])
+  requestId           String?
+  evaluationRequest   EvaluationRequest? @relation(fields: [evaluationRequestId], references: [id])
+  evaluationRequestId String?
   gateway           String             // "mock" | "icici_eazypay" | etc.
   gatewayOrderId    String             @unique
   amount            Int
@@ -344,12 +388,23 @@ model PaymentOrder {
   createdAt         DateTime           @default(now())
   verifiedAt        DateTime?
 
+  checkoutUrl       String?   // reused for 30 minutes instead of creating a new order per click
+  gatewayTxnId      String?
+  bankRef           String?
+  paymentMode       String?
+  paidAmount        Int?
+  paidAt            DateTime?
+  receiptNo         String?   @unique // KMCLU/RCPT/2026-27/000123
+  statusCheckedAt   DateTime? // last server-to-server status inquiry
+  flag              String?   // e.g. "amount_mismatch", "duplicate", "late_after_rejection"
+
+  refunds           Refund[]
+
   @@index([requestId])
-  @@index([evaluationRequestId])
   @@index([gatewayOrderId])
+  @@index([evaluationRequestId])
+  @@index([status, createdAt])
 }
-
-
 
 enum EvaluationType {
   copy       // ₹300 — scanned copy of the answer sheet
@@ -465,4 +520,77 @@ model StudentOtp {
   createdAt  DateTime  @default(now())
 
   @@index([studentId, createdAt])
+}
+
+
+
+
+// =============================================================================
+// SECURITY HARDENING — new models
+// =============================================================================
+
+/// Last N password hashes per staff user — blocks password reuse.
+model PasswordHistory {
+  id           String   @id @default(uuid())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Atomic sequences (receipt numbers, certificate serials).
+model Counter {
+  key   String @id
+  value Int    @default(0)
+}
+
+enum RefundStatus {
+  initiated
+  completed
+  failed
+}
+
+model Refund {
+  id             String       @id @default(uuid())
+  paymentOrder   PaymentOrder @relation(fields: [paymentOrderId], references: [id])
+  paymentOrderId String
+  amount         Int
+  reason         String
+  status         RefundStatus @default(initiated)
+  gatewayRefundId String?
+  initiatedById  String
+  initiatedByEmail String
+  completedById  String?
+  completedByEmail String?
+  completedAt    DateTime?
+  failureReason  String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([paymentOrderId])
+  @@index([status])
+}
+
+enum FeedbackStatus {
+  open
+  closed
+}
+
+/// GIGW feedback form submissions.
+model Feedback {
+  id        String         @id @default(uuid())
+  name      String?
+  email     String?
+  phone     String?
+  category  String
+  message   String
+  status    FeedbackStatus @default(open)
+  ip        String?
+  createdAt DateTime       @default(now())
+  closedAt  DateTime?
+  closedById String?
+
+  @@index([status, createdAt])
 }

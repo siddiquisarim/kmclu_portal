@@ -22,7 +22,7 @@ const refreshCookieOpts = {
   sameSite: "lax" as const,
   domain: env.COOKIE_DOMAIN,
   path: "/api/auth", // only sent to auth endpoints — reduces exposure
-  maxAge: env.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000,
+  maxAge: env.JWT_REFRESH_TTL_HOURS * 3_600_000,
 };
 
 const csrfCookieOpts = {
@@ -31,7 +31,7 @@ const csrfCookieOpts = {
   sameSite: "lax" as const,
   domain: env.COOKIE_DOMAIN,
   path: "/",
-  maxAge: env.JWT_REFRESH_TTL_DAYS * 24 * 60 * 60 * 1000,
+  maxAge: env.JWT_REFRESH_TTL_HOURS * 3_600_000,
 };
 
 function setAuthCookies(res: Response, accessToken: string, refreshToken: string) {
@@ -47,8 +47,8 @@ function clearAuthCookies(res: Response) {
 }
 
 export const login = asyncHandler(async (req: Request, res: Response) => {
-  const { email, password } = req.body;
-  const { accessToken, refreshToken, user } = await authService.login(req, email, password);
+  const { email, password, otp } = req.body;
+  const { accessToken, refreshToken, user } = await authService.login(req, email, password, otp);
   setAuthCookies(res, accessToken, refreshToken);
   res.json({ data: user });
 });
@@ -70,16 +70,23 @@ export const logout = asyncHandler(async (req: Request, res: Response) => {
 
 export const me = asyncHandler(async (req: Request, res: Response) => {
   const user = await prisma.user.findUniqueOrThrow({ where: { id: req.user!.sub } });
-  res.json({
-    data: {
-      id: user.id,
-      name: user.name,
-      email: user.email,
-      role: user.role,
-      department: user.departmentCode,
-      mustChangePassword: user.mustChangePassword,
-    },
-  });
+  res.json({ data: authService.publicUser(user) });
+});
+
+export const mfaSetup = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ data: await authService.startMfaSetup(req, req.user!.sub) });
+});
+
+export const mfaConfirm = asyncHandler(async (req: Request, res: Response) => {
+  const result = await authService.confirmMfaSetup(req, req.user!.sub, req.body.code);
+  clearAuthCookies(res); // sign in again, this time with the code
+  res.json({ data: result });
+});
+
+export const mfaDisable = asyncHandler(async (req: Request, res: Response) => {
+  await authService.disableMfa(req, req.user!.sub, req.body.password, req.body.code);
+  clearAuthCookies(res);
+  res.status(204).send();
 });
 
 export const changePassword = asyncHandler(async (req: Request, res: Response) => {

@@ -6,6 +6,7 @@ import { uploadEvaluationScan, uploadRosterCsv } from "../../middleware/upload";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { ApiError } from "../../utils/apiError";
 import { requireStudent } from "../student-auth/studentAuth.middleware";
+import { scanUploads } from "../../middleware/virusScan";
 import * as service from "./evaluation.service";
 import { evaluationSettingsPatchSchema, getEvaluationSettings, updateEvaluationSettings } from "./evaluation.settings";
 import { applyCopySchema, exportQuery, idParam, papersQuery, rejectSchema, staffQueueQuery } from "./evaluation.schema";
@@ -72,6 +73,19 @@ evaluationStudentRouter.post(
 );
 
 evaluationStudentRouter.get(
+  "/:id/receipt",
+  requireStudent,
+  validate({ params: idParam }),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { pdf, filename } = await service.studentReceipt(req, req.student!.sub, req.params.id);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `inline; filename="${filename}"`);
+    res.setHeader("Cache-Control", "no-store");
+    res.send(pdf);
+  }),
+);
+
+evaluationStudentRouter.get(
   "/:id/copy",
   requireStudent,
   validate({ params: idParam }),
@@ -121,6 +135,7 @@ evaluationStaffRouter.post(
   "/:id/scan",
   requireCsrf,
   uploadEvaluationScan.single("scan"),
+  scanUploads,
   validate({ params: idParam }),
   asyncHandler(async (req: Request, res: Response) => {
     const file = req.file as Express.Multer.File | undefined;

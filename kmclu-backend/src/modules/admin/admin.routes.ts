@@ -6,6 +6,7 @@ import { uploadCertificate } from "../../middleware/upload";
 import { adminPatchSchema, adminStageSchema, listQuerySchema, requestIdParam } from "../requests/requests.schema";
 import { createUserSchema, updateUserSchema, userIdParam } from "./admin.schema";
 import * as controller from "./admin.controller";
+import { scanUploads } from "../../middleware/virusScan";
 
 export const adminRouter = Router();
 
@@ -30,6 +31,7 @@ adminRouter.patch(
   "/requests/:id/certificate",
   requireCsrf,
   uploadCertificate.single("certificate"),
+  scanUploads,
   validate({ params: requestIdParam }),
   controller.uploadCertificate,
 );

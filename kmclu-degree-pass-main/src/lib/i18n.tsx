@@ -479,6 +479,11 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (saved === "en" || saved === "hi") setLangState(saved);
   }, []);
 
+  // Screen readers pick pronunciation from <html lang>; keep it in step with the toggle (GIGW / WCAG 3.1.1).
+  useEffect(() => {
+    if (typeof document !== "undefined") document.documentElement.lang = lang === "hi" ? "hi" : "en";
+  }, [lang]);
+
   function setLang(l: Lang) {
     setLangState(l);
     if (typeof window !== "undefined") localStorage.setItem(KEY, l);

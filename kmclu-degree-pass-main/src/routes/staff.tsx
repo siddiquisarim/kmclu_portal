@@ -7,7 +7,8 @@ import {
   type Stage,
   type DegreeRequest,
 } from "@/lib/store";
-import { currentUser, login, logout, type StaffUser } from "@/lib/auth";
+import { currentUser, logout, type StaffUser } from "@/lib/auth";
+import { issueCertificateSerial } from "@/lib/security-api";
 import { CERT_FIELDS, generateCertificate, hasTemplate, type CertField, type CertValues } from "@/lib/certificates";
 import { useT } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
@@ -34,10 +35,6 @@ function StaffPage() {
   const t = useT();
   const [user, setUser] = useState<StaffUser | null>(null);
   const [ready, setReady] = useState(false);
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [signingIn, setSigningIn] = useState(false);
   const [pending, setPending] = useState<DegreeRequest[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [reason, setReason] = useState<string>("");
@@ -69,23 +66,6 @@ function StaffPage() {
     return () => window.removeEventListener("kmclu:changed", refresh);
   }, [refresh]);
 
-  async function onSignIn(e: React.FormEvent) {
-    e.preventDefault();
-    setSigningIn(true);
-    try {
-      const res = await login(email, password);
-      if (!res.ok) {
-        setError(res.error);
-        return;
-      }
-      setError("");
-      setPassword("");
-      setUser(res.user);
-    } finally {
-      setSigningIn(false);
-    }
-  }
-
   async function onSignOut() {
     await logout();
     setUser(null);
@@ -107,7 +87,9 @@ function StaffPage() {
       } else if (hasTemplate(target.service_code)) {
         try {
           setBusy(true);
-          const gen = await generateCertificate(target, certValues);
+          // Serial number and QR link are issued by the server, never typed.
+          const issued = await issueCertificateSerial(target.id);
+          const gen = await generateCertificate(target, { ...certValues, serial_no: issued.serial }, issued.verify_url);
           certificate = await dataUrlToFile(gen.data_url, gen.name);
         } catch {
           alert(t("staff.err.generate"));
@@ -175,36 +157,13 @@ function StaffPage() {
           <section className="mx-auto max-w-sm rounded-md border border-border p-6">
             <h2 className="font-serif text-lg font-semibold">{t("auth.title")}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t("auth.desc")}</p>
-            <form onSubmit={(e) => void onSignIn(e)} className="mt-5 grid gap-3">
-              <div className="grid gap-1.5">
-                <label className="text-xs uppercase tracking-wider text-muted-foreground">
-                  {t("auth.email")}
-                </label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  autoComplete="username"
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                />
-              </div>
-              <div className="grid gap-1.5">
-                <label className="text-xs uppercase tracking-wider text-muted-foreground">
-                  {t("auth.password")}
-                </label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="current-password"
-                  className="h-10 rounded-md border border-input bg-background px-3 text-sm"
-                />
-              </div>
-              {error && <p className="text-sm text-destructive">{error}</p>}
-              <Button type="submit" disabled={signingIn}>
-                {signingIn ? "Signing in…" : t("auth.signIn")}
-              </Button>
-            </form>
+            {/* Sign-in moved to /login (CAPTCHA + two-step login). */}
+            <Link
+              to="/login"
+              className="mt-5 inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              {t("auth.signIn")}
+            </Link>
           </section>
         )}
 
@@ -340,11 +299,13 @@ function StaffPage() {
                                 </label>
                                 <input
                                   type={field === "issue_date" ? "date" : "text"}
-                                  value={certValues[field] ?? ""}
+                                  value={field === "serial_no" ? "" : certValues[field] ?? ""}
                                   onChange={(e) =>
                                     setCertValues({ ...certValues, [field]: e.target.value })
                                   }
-                                  className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                                  disabled={field === "serial_no"}
+                                  placeholder={field === "serial_no" ? "Issued automatically on approval" : undefined}
+                                  className="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-70"
                                 />
                               </div>
                             ))}

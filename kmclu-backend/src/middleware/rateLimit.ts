@@ -1,25 +1,22 @@
 import rateLimit, { type Store } from "express-rate-limit";
-import { createClient } from "redis";
 import { RedisStore } from "rate-limit-redis";
-import { env, isProd } from "../config/env";
+import { isProd } from "../config/env";
 import { logger } from "../config/logger";
+import { redis } from "../lib/kv";
 
 let store: Store | undefined;
 
-if (env.REDIS_URL) {
-  const redisClient = createClient({ url: env.REDIS_URL });
-  redisClient.on("error", (err) => logger.error({ err }, "Redis client error"));
-  // Connect in background; rate limiting degrades to in-memory per-process
-  // (still functional, just not shared) until the connection is ready.
-  redisClient.connect().catch((err) => logger.error({ err }, "Redis connect failed"));
+if (redis) {
+  // Shares the single Redis connection from lib/kv.ts. Until it is ready,
+  // rate limiting degrades to in-memory per-process (still functional).
   store = new RedisStore({
-    sendCommand: (...args: string[]) => redisClient.sendCommand(args),
+    sendCommand: (...args: string[]) => redis!.sendCommand(args),
     prefix: "kmclu:rl:",
   });
 } else if (isProd) {
   logger.warn(
-    "REDIS_URL not set — rate limiting will be per-process only. " +
-      "Fine for a single Node instance, but set REDIS_URL if you run this behind a cluster/PM2 with >1 instance.",
+    "REDIS_URL not set — rate limiting and CAPTCHA are per-process only. " +
+      "Fine for a single Node instance, but REQUIRED if you run PM2 cluster mode or more than one server.",
   );
 }
 

@@ -1,7 +1,7 @@
 // API client for the answer-sheet copy + challenge evaluation module.
 // Uses the same cookie + CSRF helpers as the rest of the portal.
 
-import { apiGet, apiGetPaginated, apiSend, apiUpload, ApiError, type Paginated } from "@/lib/api-client";
+import { apiGet, apiGetPaginated, apiSend, apiUpload, ApiError, type Paginated, type RequestOpts } from "@/lib/api-client";
 
 const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, "") || "/api";
 
@@ -58,6 +58,7 @@ export type EvalRequest = {
   can_view_copy: boolean;
   can_challenge: boolean;
   challenge_apply_by: string | null;
+  receipt_no: string | null;
 };
 
 export type StaffEvalRequest = EvalRequest & {
@@ -121,11 +122,11 @@ function absoluteFromApi(pathOrUrl: string): string {
 
 export const getEvalConfig = () => wrap(() => apiGet<EvalConfig>("/evaluation/config"), "Could not load settings.");
 
-export const requestOtp = (enrollment_no: string) =>
-  wrap(() => apiSend<{ phone_masked: string; expires_in_seconds: number }>("POST", "/student-auth/otp", { enrollment_no }), "Could not send OTP.");
+export const requestOtp = (enrollment_no: string, opts?: RequestOpts) =>
+  wrap(() => apiSend<{ phone_masked: string; expires_in_seconds: number }>("POST", "/student-auth/otp", { enrollment_no }, opts), "Could not send OTP.");
 
-export const verifyStudentLogin = (input: { enrollment_no: string; otp?: string; dob?: string }) =>
-  wrap(() => apiSend<StudentProfile>("POST", "/student-auth/verify", input), "Login failed.");
+export const verifyStudentLogin = (input: { enrollment_no: string; otp?: string; dob?: string }, opts?: RequestOpts) =>
+  wrap(() => apiSend<StudentProfile>("POST", "/student-auth/verify", input, opts), "Login failed.");
 
 export async function currentStudent(): Promise<StudentProfile | null> {
   try {

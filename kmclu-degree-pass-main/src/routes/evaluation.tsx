@@ -22,6 +22,8 @@ import {
   type StudentProfile,
 } from "@/lib/evaluation-api";
 import { Button } from "@/components/ui/button";
+import { useCaptcha } from "@/components/captcha";
+import { evaluationReceiptUrl } from "@/lib/security-api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -139,6 +141,7 @@ function Notice({ text }: { text: string }) {
 
 function LoginCard({ mode, onLoggedIn }: { mode: "otp" | "dob"; onLoggedIn: (s: StudentProfile) => void }) {
   const t = useEvalT();
+  const captcha = useCaptcha();
   const [enrollment, setEnrollment] = useState("");
   const [otpSentTo, setOtpSentTo] = useState<string | null>(null);
   const [otp, setOtp] = useState("");
@@ -150,7 +153,8 @@ function LoginCard({ mode, onLoggedIn }: { mode: "otp" | "dob"; onLoggedIn: (s: 
     e.preventDefault();
     setBusy(true);
     setError("");
-    const res = await requestOtp(enrollment.trim());
+    const res = await requestOtp(enrollment.trim(), { headers: captcha.headers() });
+    captcha.reset();
     setBusy(false);
     if (!res.ok) return setError(res.error);
     setOtpSentTo(res.data.phone_masked);
@@ -162,7 +166,9 @@ function LoginCard({ mode, onLoggedIn }: { mode: "otp" | "dob"; onLoggedIn: (s: 
     setError("");
     const res = await verifyStudentLogin(
       mode === "otp" ? { enrollment_no: enrollment.trim(), otp: otp.trim() } : { enrollment_no: enrollment.trim(), dob },
+      { headers: captcha.headers() },
     );
+    captcha.reset();
     setBusy(false);
     if (!res.ok) return setError(res.error);
     onLoggedIn(res.data);
@@ -218,6 +224,8 @@ function LoginCard({ mode, onLoggedIn }: { mode: "otp" | "dob"; onLoggedIn: (s: 
           </div>
         </>
       )}
+
+      {(mode === "dob" || !otpSentTo) && <div className="mt-4">{captcha.field}</div>}
 
       {error && (
         <p id="ev-login-error" role="alert" className="mt-4 text-sm text-red-700">
@@ -393,6 +401,16 @@ function Dashboard({ student, config }: { student: StudentProfile; config: EvalC
                           <Button size="sm" disabled={busyId !== null} onClick={() => void pay(r.id)}>
                             {t("ev.pay", { fee: r.fee })}
                           </Button>
+                        )}
+                        {r.receipt_no && (
+                          <a
+                            href={evaluationReceiptUrl(r.id)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs text-muted-foreground underline underline-offset-4"
+                          >
+                            Receipt {r.receipt_no}
+                          </a>
                         )}
                         {r.can_view_copy && (
                           <a

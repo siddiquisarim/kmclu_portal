@@ -7,7 +7,23 @@ function dobToString(dob: unknown): string {
   return dob instanceof Date ? dob.toISOString().slice(0, 10) : String(dob);
 }
 
-/** Public shape — used by /api/requests/track. No staff-only fields (document storage ids, actor identities, IPs). */
+function maskPhone(p: string | null | undefined) {
+  if (!p) return null;
+  const d = p.replace(/\D/g, "");
+  return d.length >= 4 ? `******${d.slice(-4)}` : "****";
+}
+
+function maskEmail(e: string | null | undefined) {
+  if (!e) return null;
+  const [user, domain] = e.split("@");
+  if (!domain) return "***";
+  return `${user!.slice(0, 1)}***@${domain}`;
+}
+
+/**
+ * Public shape — used by /api/requests/track. Anyone holding a tracking code
+ * sees this, so personal data is masked and date of birth is never returned.
+ */
 export function toPublicRequest(r: any) {
   return {
     id: r.id,
@@ -25,13 +41,14 @@ export function toPublicRequest(r: any) {
     certificate_name: r.status === "approved" ? r.certificateName : null,
     enrollment_no: r.enrollmentNo,
     roll_no: r.rollNo,
-    dob: dobToString(r.dob),
     full_name: r.fullName,
     course_code: r.courseCode,
     course_name: r.courseName,
     department: r.departmentCode,
-    email: r.email,
-    phone: r.phone,
+    email: maskEmail(r.email),
+    phone: maskPhone(r.phone),
+    certificate_serial: r.status === "approved" ? r.certificateSerial ?? null : null,
+    payments: (r.paymentOrders ?? []).map((p: any) => ({ order_id: p.id, receipt_no: p.receiptNo, amount: p.amount, paid_at: p.paidAt })),
     created_at: r.createdAt,
     updated_at: r.updatedAt,
     stages: r.stages,
@@ -49,6 +66,12 @@ export function toPublicRequest(r: any) {
 export function toStaffRequest(r: any) {
   return {
     ...toPublicRequest(r),
+    // Staff see the unmasked contact details and date of birth.
+    dob: dobToString(r.dob),
+    email: r.email,
+    phone: r.phone,
+    certificate_serial: r.certificateSerial ?? null,
+    deleted_at: r.deletedAt ?? null,
     // Staff can see denied/pending download info regardless of status filtering the public view applies.
     download_url: r.downloadUrl ?? null,
     certificate_name: r.certificateName ?? null,

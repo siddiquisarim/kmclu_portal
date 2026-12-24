@@ -5,6 +5,7 @@ import { validate } from "../../middleware/validate";
 import { uploadCertificate } from "../../middleware/upload";
 import { actionSchema, requestIdParam } from "../requests/requests.schema";
 import * as controller from "./staff.controller";
+import { scanUploads } from "../../middleware/virusScan";
 
 export const staffRouter = Router();
 
@@ -18,6 +19,7 @@ staffRouter.post(
   "/requests/:id/action",
   requireCsrf,
   uploadCertificate.single("certificate"), // only relevant/required for the COE stage's approve action
+  scanUploads,
   validate({ params: requestIdParam, body: actionSchema }),
   controller.act,
 );

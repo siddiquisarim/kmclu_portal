@@ -6,21 +6,29 @@ import { ApiError } from "../../utils/apiError";
 import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { audit } from "../audit/audit.service";
+import { canViewRequestDocuments } from "../requests/requests.service";
 
 export const downloadCertificate = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
   const trackingCode = String(req.query.tracking_code ?? "").trim().toUpperCase();
-  if (!trackingCode) throw ApiError.badRequest("tracking_code query parameter is required.");
+  const dob = String(req.query.dob ?? "").trim();
+  if (!trackingCode || !dob) throw ApiError.badRequest("Tracking code and date of birth are required.");
 
   const r = await prisma.degreeRequest.findUnique({ where: { id } });
-  if (!r) throw ApiError.notFound("Request not found");
-  if (r.trackingCode !== trackingCode) throw ApiError.forbidden("Tracking code does not match this request.");
+  if (!r || r.deletedAt) throw ApiError.notFound("Request not found");
+  // Tracking code alone is not enough to download someone's certificate.
+  const dobOk = !Number.isNaN(Date.parse(dob)) && new Date(dob).toISOString().slice(0, 10) === r.dob.toISOString().slice(0, 10);
+  if (r.trackingCode !== trackingCode || !dobOk) {
+    await audit(req, "login_failed", { entity: "DegreeRequest", entityId: r.id, meta: { reason: "certificate_download_mismatch" } });
+    throw ApiError.forbidden("Tracking code and date of birth do not match this request.");
+  }
   if (r.status !== "approved" || !r.certificateFilePath) {
     throw ApiError.notFound("No certificate is available for this request yet.");
   }
 
-  const absPath = path.join(path.resolve(env.CERTIFICATE_DIR), r.certificateFilePath);
-  if (!absPath.startsWith(path.resolve(env.CERTIFICATE_DIR))) throw ApiError.forbidden();
+  const certDir = path.resolve(env.CERTIFICATE_DIR);
+  const absPath = path.resolve(certDir, path.basename(r.certificateFilePath));
+  if (!absPath.startsWith(certDir + path.sep)) throw ApiError.forbidden();
   if (!fs.existsSync(absPath)) throw ApiError.notFound("Certificate file missing on server.");
 
   await audit(req, "certificate_downloaded", { entity: "DegreeRequest", entityId: r.id });
@@ -36,18 +44,17 @@ export const downloadAttachedDocument = asyncHandler(async (req: Request, res: R
 
   const doc = await prisma.attachedDocument.findFirst({
     where: { id: docId, requestId },
-    include: { request: { select: { id: true, departmentCode: true } } },
+    include: { request: { select: { id: true, departmentCode: true, stages: true, currentStage: true, deletedAt: true } } },
   });
-  if (!doc) throw ApiError.notFound("Document not found");
+  if (!doc || doc.request.deletedAt) throw ApiError.notFound("Document not found");
 
-  // HODs may only view documents belonging to their own department's requests
-  if (req.user?.role === "hod" && req.user.department !== doc.request.departmentCode) {
-    throw ApiError.forbidden("You do not have access to this department's documents.");
+  if (!canViewRequestDocuments(req.user!, doc.request)) {
+    throw ApiError.forbidden("You do not have access to this request's documents.");
   }
 
   const baseDir = path.resolve(env.UPLOAD_DIR);
   const absPath = path.resolve(baseDir, path.basename(doc.storedPath));
-  if (!absPath.startsWith(baseDir)) throw ApiError.forbidden();
+  if (!absPath.startsWith(baseDir + path.sep)) throw ApiError.forbidden();
   if (!fs.existsSync(absPath)) throw ApiError.notFound("Document file missing on server.");
 
   await audit(req, "document_downloaded", {

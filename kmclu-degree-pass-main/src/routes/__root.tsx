@@ -10,7 +10,11 @@ import {
 import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
+// Fonts are bundled and served from our own domain (no Google Fonts calls).
+import "@fontsource/inter/400.css";
+import "@fontsource/inter/500.css";
+import "@fontsource/inter/600.css";
+import "@fontsource-variable/fraunces";
 import { I18nProvider, LanguageToggle } from "../lib/i18n";
 import { AccessibilityProvider, GigwToolbar } from "@/components/ui/gigw-toolbar";
 import { GigwFooter } from "@/components/ui/gigw-footer";
@@ -38,10 +42,10 @@ function NotFoundComponent() {
 }
 
 function ErrorComponent({ error, reset }: { error: Error; reset: () => void }) {
-  console.error(error);
   const router = useRouter();
   useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
+    // Logged locally only — no third-party error reporting service.
+    console.error(error);
   }, [error]);
 
   return (
@@ -90,12 +94,6 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
 
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "preconnect", href: "https://fonts.googleapis.com" },
-      { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      {
-        rel: "stylesheet",
-        href: "https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600&display=swap",
-      },
     ],
   }),
   shellComponent: RootShell,

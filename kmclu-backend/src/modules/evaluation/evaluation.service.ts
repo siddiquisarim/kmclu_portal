@@ -8,8 +8,9 @@ import { prisma } from "../../lib/prisma";
 import { env } from "../../config/env";
 import { ApiError } from "../../utils/apiError";
 import { sha256File, verifyMagicBytes } from "../../middleware/upload";
-import { audit } from "../audit/audit.service";
-import { activeGateway } from "../payments/payments.gateway.mock";
+import { audit, auditTx } from "../audit/audit.service";
+import { createOrReuseOrder } from "../payments/payments.service";
+import { buildReceiptPdf } from "../payments/payments.receipt";
 import { studentActor } from "../student-auth/studentAuth.middleware";
 import { getEvaluationSettings, windowDeadline } from "./evaluation.settings";
 import { watermarkedPdf } from "./evaluation.watermark";
@@ -26,7 +27,10 @@ function isUniqueViolation(err: unknown) {
 // Response shapes (snake_case, like the rest of the API)
 // ---------------------------------------------------------------------------
 
-type RequestWithChildren = EvaluationRequest & { challenges?: EvaluationRequest[] };
+type RequestWithChildren = EvaluationRequest & {
+  challenges?: EvaluationRequest[];
+  paymentOrders?: { id: string; receiptNo: string | null; status: string }[];
+};
 
 export function toStudentView(r: RequestWithChildren, challengeDeadline?: Date | null) {
   const activeChallenge = r.challenges?.find((c) => c.status !== "rejected") ?? null;
@@ -53,6 +57,7 @@ export function toStudentView(r: RequestWithChildren, challengeDeadline?: Date |
       !!challengeDeadline &&
       challengeDeadline.getTime() >= Date.now(),
     challenge_apply_by: r.type === "copy" && r.status === "copy_shared" ? challengeDeadline ?? null : null,
+    receipt_no: r.paymentOrders?.find((p) => p.status === "paid")?.receiptNo ?? null,
   };
 }
 
@@ -143,7 +148,7 @@ export async function listMyRequests(studentId: string) {
   const settings = await getEvaluationSettings();
   const rows = await prisma.evaluationRequest.findMany({
     where: { studentId },
-    include: { challenges: true },
+    include: { challenges: true, paymentOrders: { where: { status: "paid" }, select: { id: true, receiptNo: true, status: true } } },
     orderBy: { createdAt: "desc" },
   });
   return rows.map((r) =>
@@ -259,17 +264,28 @@ export async function initiatePayment(req: Request, studentId: string, id: strin
   if (!ev || ev.studentId !== studentId) throw ApiError.notFound("Application not found.");
   if (ev.status !== "payment_due") throw ApiError.conflict("Payment is not due for this application.");
 
-  const { orderId, checkoutUrl } = await activeGateway.createOrder(ev.id, ev.fee);
-  await prisma.paymentOrder.create({
-    data: { evaluationRequestId: ev.id, gateway: activeGateway.name, gatewayOrderId: orderId, amount: ev.fee },
-  });
-  await audit(req, "evaluation_payment_order_created", {
-    entity: "EvaluationRequest",
-    entityId: ev.id,
-    actorEmail: studentActor(ev.enrollmentNo),
-    meta: { orderId, amount: ev.fee, gateway: activeGateway.name },
-  });
+  const { checkoutUrl, orderId, reused } = await createOrReuseOrder(req, { evaluationRequestId: ev.id }, ev.fee, "EvaluationRequest");
+  if (!reused) {
+    await audit(req, "evaluation_payment_order_created", {
+      entity: "EvaluationRequest",
+      entityId: ev.id,
+      actorEmail: studentActor(ev.enrollmentNo),
+      meta: { orderId, amount: ev.fee },
+    });
+  }
   return { checkoutUrl };
+}
+
+/** Student's own e-receipt. */
+export async function studentReceipt(req: Request, studentId: string, id: string) {
+  const ev = await prisma.evaluationRequest.findUnique({
+    where: { id },
+    include: { paymentOrders: { where: { status: "paid" }, orderBy: { paidAt: "asc" }, take: 1 } },
+  });
+  if (!ev || ev.studentId !== studentId || !ev.paymentOrders[0]) throw ApiError.notFound("Receipt not found.");
+  const out = await buildReceiptPdf(ev.paymentOrders[0].id);
+  await audit(req, "receipt_downloaded", { entity: "PaymentOrder", entityId: ev.paymentOrders[0].id, actorEmail: studentActor(ev.enrollmentNo) });
+  return out;
 }
 
 /**
@@ -278,24 +294,23 @@ export async function initiatePayment(req: Request, studentId: string, id: strin
  * webhooks. A second successful payment for the same application is logged
  * for refund instead of being silently ignored.
  */
-export async function markPaidFromWebhook(req: Request, evaluationRequestId: string, order: { id: string; gatewayOrderId: string; amount: number }) {
-  const updated = await prisma.evaluationRequest.updateMany({
+export async function markPaidFromWebhookTx(
+  tx: Prisma.TransactionClient,
+  req: Request,
+  evaluationRequestId: string,
+  order: { id: string; gatewayOrderId: string; amount: number; receiptNo: string },
+): Promise<boolean> {
+  const updated = await tx.evaluationRequest.updateMany({
     where: { id: evaluationRequestId, status: "payment_due" },
     data: { status: "paid", paidAt: new Date() },
   });
+  const meta = { paymentOrderId: order.id, gatewayOrderId: order.gatewayOrderId, amount: order.amount, receiptNo: order.receiptNo };
   if (updated.count === 1) {
-    await audit(req, "evaluation_paid", {
-      entity: "EvaluationRequest",
-      entityId: evaluationRequestId,
-      meta: { paymentOrderId: order.id, gatewayOrderId: order.gatewayOrderId, amount: order.amount },
-    });
-  } else {
-    await audit(req, "evaluation_duplicate_payment", {
-      entity: "EvaluationRequest",
-      entityId: evaluationRequestId,
-      meta: { paymentOrderId: order.id, gatewayOrderId: order.gatewayOrderId, amount: order.amount, needsRefund: true },
-    });
+    await auditTx(tx, req, "evaluation_paid", { entity: "EvaluationRequest", entityId: evaluationRequestId, meta });
+    return true;
   }
+  await auditTx(tx, req, "evaluation_duplicate_payment", { entity: "EvaluationRequest", entityId: evaluationRequestId, meta: { ...meta, needsRefund: true } });
+  return false;
 }
 
 /** Student download: watermarked PDF of their own shared copy. */

@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import { z } from "zod";
 import {
   createRequest,
-  findPendingForService,
   serviceByCode,
   serviceFee,
   resolveStages,
@@ -14,6 +13,7 @@ import {
   type ServiceCode,
 } from "@/lib/store";
 import { useT } from "@/lib/i18n";
+import { useCaptcha } from "@/components/captcha";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -43,6 +43,7 @@ function RequestPage() {
   const t = useT();
   const navigate = useNavigate();
   const search = Route.useSearch();
+  const captcha = useCaptcha();
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [serviceCode, setServiceCode] = useState<string>(
@@ -103,29 +104,19 @@ function RequestPage() {
 
     setSubmitting(true);
     try {
-      const existing = await findPendingForService(
-        payload.enrollment_no,
-        payload.roll_no,
-        payload.dob,
-        service.code,
-      );
-      if (existing) {
-        setError(t("request.err.duplicate"));
-        return;
-      }
+      // Duplicate pending requests are rejected by the server (409).
       const documents: NewDocument[] = Object.entries(docs).map(([doc_type, file]) => ({
         doc_type: doc_type as DocType,
         file,
       }));
-      const res = await createRequest(payload, documents);
+      const res = await createRequest(payload, documents, { headers: captcha.headers() });
+      captcha.reset();
       if (!res.ok) {
         setError(res.error);
         return;
       }
-      navigate({
-        to: "/track",
-        search: { e: payload.enrollment_no, r: payload.roll_no, d: payload.dob },
-      });
+      // Tracking code only — personal details (DOB) never go into the URL.
+      navigate({ to: "/track", search: { t: res.request.tracking_code } });
     } finally {
       setSubmitting(false);
     }
@@ -393,8 +384,10 @@ function RequestPage() {
           )}
 
           {/* Validation Alert */}
+          {captcha.field}
+
           {error && (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive flex items-center gap-3">
+            <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive flex items-center gap-3">
               <span className="font-bold">Error:</span> {error}
             </div>
           )}

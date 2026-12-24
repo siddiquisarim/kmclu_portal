@@ -8,12 +8,12 @@ import { docTypeEnum } from "./requests.schema";
 import * as requestsService from "./requests.service";
 import { toPublicRequest } from "./requests.mapper";
 import { env } from "../../config/env";
+import { audit } from "../audit/audit.service";
 
 
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const files = (req.files as Express.Multer.File[] | undefined) ?? [];
-  console.log("DEBUG doc_types raw:", req.body.doc_types, "files:", files.length);
   let docTypes: string[];
 const raw = req.body.doc_types;
 if (typeof raw === "string") {
@@ -76,6 +76,15 @@ function cleanupFiles(files: Express.Multer.File[]) {
   }
 }
 
+export const issueSerial = asyncHandler(async (req: Request, res: Response) => {
+  res.json({ data: await requestsService.issueCertificateSerial(req, req.params.id) });
+});
+
+export const verifyCertificate = asyncHandler(async (req: Request, res: Response) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ data: await requestsService.verifyCertificate(req, String(req.params.code ?? "")) });
+});
+
 export const track = asyncHandler(async (req: Request, res: Response) => {
   const results = await requestsService.findByTrackingOrCredentials(req.query as any);
   res.json({ data: results.map(toPublicRequest) });
@@ -99,14 +108,17 @@ export const downloadUploadedDoc = asyncHandler(async (req: Request, res: Respon
   const doc = r.documents.find((d: { id: string }) => d.id === docId);
   if (!doc) throw ApiError.notFound("Document not found");
 
-  // Department-scoped staff (HOD) may only view documents for their own department.
-  if (req.user!.role === "hod" && req.user!.department !== r.departmentCode) {
-    throw ApiError.forbidden();
+  // Least privilege: only roles on this request's route, once it has reached them.
+  if (!requestsService.canViewRequestDocuments(req.user!, r)) {
+    throw ApiError.forbidden("You do not have access to this request's documents.");
   }
 
-  const absPath = path.join(path.resolve(env.UPLOAD_DIR), doc.storedPath);
-  if (!absPath.startsWith(path.resolve(env.UPLOAD_DIR))) throw ApiError.forbidden();
+  const baseDir = path.resolve(env.UPLOAD_DIR);
+  const absPath = path.resolve(baseDir, path.basename(doc.storedPath));
+  if (!absPath.startsWith(baseDir + path.sep)) throw ApiError.forbidden();
   if (!fs.existsSync(absPath)) throw ApiError.notFound("File missing on server");
+
+  await audit(req, "document_downloaded", { entity: "AttachedDocument", entityId: doc.id, meta: { requestId: r.id, docType: doc.docType } });
 
   res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(doc.originalName)}"`);
   res.setHeader("X-Content-Type-Options", "nosniff");

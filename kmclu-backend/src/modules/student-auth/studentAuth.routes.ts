@@ -1,9 +1,10 @@
-import { Router, type Request, type Response } from "express";
+import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { env } from "../../config/env";
 import { validate } from "../../middleware/validate";
 import { CSRF_COOKIE, requireCsrf } from "../../middleware/auth";
 import { otpRequestLimiter, studentLoginLimiter } from "../../middleware/rateLimit";
+import { requireCaptcha } from "../captcha/captcha.service";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { randomToken } from "../../utils/tokens";
 import { audit } from "../audit/audit.service";
@@ -49,6 +50,7 @@ studentAuthRouter.get("/mode", (_req, res) => {
 studentAuthRouter.post(
   "/otp",
   otpRequestLimiter,
+  requireCaptcha,
   validate({ body: otpRequestSchema }),
   asyncHandler(async (req: Request, res: Response) => {
     res.json({ data: await service.requestOtp(req, req.body.enrollment_no) });
@@ -58,6 +60,9 @@ studentAuthRouter.post(
 studentAuthRouter.post(
   "/verify",
   studentLoginLimiter,
+  // In OTP mode the CAPTCHA was solved when the OTP was requested, and the OTP
+  // itself is single-use with 5 tries; date-of-birth mode needs its own CAPTCHA.
+  (req: Request, res: Response, next: NextFunction) => (env.STUDENT_LOGIN_MODE === "dob" ? requireCaptcha(req, res, next) : next()),
   validate({ body: verifySchema }),
   asyncHandler(async (req: Request, res: Response) => {
     const { token, student } = await service.verifyLogin(req, req.body);

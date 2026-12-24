@@ -1,22 +1,33 @@
 import crypto from "node:crypto";
-import type { PaymentGateway, CreateOrderResult, WebhookResult } from "./payments.gateway";
+import { env } from "../../config/env";
+import { kvGet, kvSet } from "../../lib/kv";
+import type { CreateOrderResult, GatewayPaymentInfo, PaymentGateway, WebhookResult } from "./payments.gateway";
 
-// Shared secret used only to sign/verify mock webhooks — never a real credential.
-const MOCK_SECRET = "mock-gateway-dev-secret";
+// Dev/staging only. The secret comes from MOCK_GATEWAY_SECRET, or is random
+// per boot — it is no longer hard-coded in the repo, so nobody can sign a
+// fake webhook from the source code.
+const MOCK_SECRET = env.MOCK_GATEWAY_SECRET ?? crypto.randomBytes(32).toString("hex");
+
+// What the simulated bank "knows": order -> outcome (in Redis when available,
+// so it works across PM2 processes). Lets fetchStatus() do a real
+// double-verification round trip in development and staging.
+const OUTCOME_TTL = 3 * 86_400;
 
 export function signMockPayload(payload: string): string {
   return crypto.createHmac("sha256", MOCK_SECRET).update(payload).digest("hex");
 }
 
+export async function recordMockOutcome(orderId: string, info: GatewayPaymentInfo) {
+  await kvSet(`kmclu:mockpay:${orderId}`, JSON.stringify(info), OUTCOME_TTL);
+}
+
 export class MockGateway implements PaymentGateway {
   readonly name = "mock";
 
-  async createOrder(requestId: string, amount: number): Promise<CreateOrderResult> {
+  async createOrder(_referenceId: string, amount: number): Promise<CreateOrderResult> {
     const orderId = `mock_${crypto.randomUUID()}`;
-    // Points at a simple local page where you manually click Success/Failure
-    // instead of a real checkout — see payments.controller.ts's simulate handler.
-    const checkoutUrl = `/api/payments/mock-checkout?orderId=${orderId}&requestId=${requestId}&amount=${amount}`;
-    return { orderId, checkoutUrl };
+    await recordMockOutcome(orderId, { status: "pending", amount });
+    return { orderId, checkoutUrl: `/api/payments/mock-checkout?orderId=${encodeURIComponent(orderId)}` };
   }
 
   verifyWebhookSignature(rawBody: Buffer, signatureHeader: string | undefined): boolean {
@@ -31,8 +42,24 @@ export class MockGateway implements PaymentGateway {
 
   parseWebhookPayload(rawBody: Buffer): WebhookResult {
     const body = JSON.parse(rawBody.toString("utf8"));
-    return { orderId: body.orderId, status: body.status === "paid" ? "paid" : "failed" };
+    return {
+      orderId: String(body.orderId),
+      status: body.status === "paid" ? "paid" : "failed",
+      amount: typeof body.amount === "number" ? body.amount : undefined,
+      gatewayTxnId: body.txnId,
+      bankRef: body.bankRef,
+      paymentMode: body.mode,
+    };
+  }
+
+  async fetchStatus(gatewayOrderId: string): Promise<GatewayPaymentInfo> {
+    const raw = await kvGet(`kmclu:mockpay:${gatewayOrderId}`);
+    return raw ? (JSON.parse(raw) as GatewayPaymentInfo) : { status: "pending" };
+  }
+
+  async initiateRefund(): Promise<{ refundId: string }> {
+    return { refundId: `mockrefund_${crypto.randomUUID()}` };
   }
 }
 
-export const activeGateway = new MockGateway(); // swap for IciciGateway later — nothing else changes
+export const activeGateway: PaymentGateway = new MockGateway(); // swap for the real adapter — nothing else changes

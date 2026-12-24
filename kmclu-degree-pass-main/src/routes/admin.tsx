@@ -30,7 +30,6 @@ import {
   currentUser,
   deleteUser,
   listUsers,
-  login,
   logout,
   updateUser,
   type Role,
@@ -83,6 +82,9 @@ function AdminPage() {
           <div className="flex items-center gap-4 text-sm">
             <Link to="/" className="text-muted-foreground hover:text-foreground">Home</Link>
             <Link to="/staff" className="text-muted-foreground hover:text-foreground">Staff</Link>
+            <Link to="/admin-tools" className="text-muted-foreground hover:text-foreground">Finance &amp; tools</Link>
+            <Link to="/evaluation-desk" className="text-muted-foreground hover:text-foreground">Evaluation desk</Link>
+            <Link to="/account" className="text-muted-foreground hover:text-foreground">My account</Link>
             {user && (
               <button
                 onClick={() => {
@@ -139,27 +141,7 @@ function AdminLogin({
   onSuccess: (u: StaffUser) => void;
   signedIn: boolean;
 }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      const res = await login(email, password);
-      if (!res.ok) return setError(res.error);
-      if (res.user.role !== "admin") {
-        setError("This account is not an administrator.");
-        return;
-      }
-      setError("");
-      onSuccess(res.user);
-    } finally {
-      setBusy(false);
-    }
-  }
+  void onSuccess; // sign-in now happens on /login (CAPTCHA + two-step login)
 
   return (
     <section className="mx-auto max-w-sm rounded-md border border-border p-6">
@@ -169,28 +151,12 @@ function AdminLogin({
           ? "This account does not have administrator access. Sign in with an admin account."
           : "Only administrator accounts can open this panel."}
       </p>
-      <form className="mt-5 grid gap-3" onSubmit={(e) => void submit(e)}>
-        <Field label="Email">
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="username"
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          />
-        </Field>
-        <Field label="Password">
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
-          />
-        </Field>
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
-      </form>
+      <Link
+        to="/login"
+        className="mt-5 inline-flex h-10 w-full items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+      >
+        Sign in
+      </Link>
     </section>
   );
 }

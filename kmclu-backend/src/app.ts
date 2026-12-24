@@ -22,6 +22,9 @@ import { documentsRouter } from "./modules/documents/documents.routes";
 import auditRoutes from "./modules/audit/audit.routes";
 import { activeGateway } from "./modules/payments/payments.gateway.mock";
 import { studentAuthRouter } from "./modules/student-auth/studentAuth.routes";
+import { captchaRouter } from "./modules/captcha/captcha.service";
+import { financeRouter } from "./modules/payments/finance.routes";
+import { feedbackRouter } from "./modules/feedback/feedback.routes";
 import {
   evaluationAdminRouter,
   evaluationStaffRouter,
@@ -87,6 +90,11 @@ export function createApp() {
   // Answer-sheet copy + challenge evaluation.
   // Order matters: /staff and /admin must be mounted BEFORE the student
   // router, whose "/:id/..." routes would otherwise match them.
+  // Security hardening: CAPTCHA, finance desk (payments, refunds, reconciliation), GIGW feedback.
+  app.use("/api/captcha", captchaRouter);
+  app.use("/api/finance", financeRouter);
+  app.use("/api/feedback", feedbackRouter);
+
   app.use("/api/student-auth", studentAuthRouter);
   app.use("/api/evaluation/staff", evaluationStaffRouter);
   app.use("/api/evaluation/admin", evaluationAdminRouter);

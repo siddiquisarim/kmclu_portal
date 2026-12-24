@@ -5,7 +5,7 @@
 // cookie.
 
 import { STAGES, type Stage, type DepartmentCode } from "@/lib/store";
-import { apiGet, apiSend, ApiError } from "@/lib/api-client";
+import { apiGet, apiSend, ApiError, type RequestOpts } from "@/lib/api-client";
 
 export type Role = "admin" | Stage;
 
@@ -18,7 +18,16 @@ export type StaffUser = {
   active: boolean;
   created_at?: string;
   must_change_password?: boolean;
+  totp_enabled?: boolean;
+  mfa_required?: boolean;
+  /** Setup the account must finish before it can use the portal. */
+  restrictions?: ("password" | "mfa")[];
+  password_expires_at?: string | null;
 };
+
+export type LoginResult =
+  | { ok: true; user: StaffUser }
+  | { ok: false; error: string; code?: string };
 
 export const ROLE_OPTIONS: Role[] = ["admin", ...STAGES];
 
@@ -30,12 +39,37 @@ function usersChanged() {
 // Session
 // ---------------------------------------------------------------------------
 
-export async function login(email: string, password: string): Promise<{ ok: true; user: StaffUser } | { ok: false; error: string }> {
+export async function login(email: string, password: string, otp?: string, opts?: RequestOpts): Promise<LoginResult> {
   try {
-    const user = await apiSend<StaffUser>("POST", "/auth/login", { email, password });
+    const user = await apiSend<StaffUser>("POST", "/auth/login", { email, password, ...(otp ? { otp } : {}) }, opts);
     return { ok: true, user };
   } catch (err) {
-    return { ok: false, error: err instanceof ApiError ? err.message : "Invalid email or password." };
+    return err instanceof ApiError ? { ok: false, error: err.message, code: err.code } : { ok: false, error: "Invalid email or password." };
+  }
+}
+
+/** Where a signed-in account should land. */
+export function homeFor(user: StaffUser): string {
+  if (user.restrictions?.length) return "/account";
+  if (user.role === "admin") return "/admin";
+  return "/staff";
+}
+
+export async function startMfaSetup(): Promise<{ ok: true; secret: string; otpauth_uri: string } | { ok: false; error: string }> {
+  try {
+    const r = await apiSend<{ secret: string; otpauth_uri: string }>("POST", "/auth/mfa/setup");
+    return { ok: true, ...r };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : "Could not start setup." };
+  }
+}
+
+export async function confirmMfaSetup(code: string): Promise<{ ok: true; recovery_codes: string[] } | { ok: false; error: string }> {
+  try {
+    const r = await apiSend<{ recovery_codes: string[] }>("POST", "/auth/mfa/confirm", { code });
+    return { ok: true, ...r };
+  } catch (err) {
+    return { ok: false, error: err instanceof ApiError ? err.message : "Could not confirm the code." };
   }
 }
 
@@ -86,7 +120,7 @@ export async function createUser(input: {
 
 export async function updateUser(
   id: string,
-  patch: Partial<Pick<StaffUser, "name" | "email" | "active">> & { password?: string; role?: Role; department?: DepartmentCode | null },
+  patch: Partial<Pick<StaffUser, "name" | "email" | "active">> & { password?: string; role?: Role; department?: DepartmentCode | null; resetMfa?: boolean },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
     await apiSend("PATCH", `/admin/users/${id}`, patch);

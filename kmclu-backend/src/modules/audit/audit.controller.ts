@@ -2,6 +2,8 @@ import type { Request, Response } from "express";
 import type { AuditAction, Prisma } from "@prisma/client";
 import { prisma } from "../../lib/prisma";
 import { asyncHandler } from "../../utils/asyncHandler";
+import { csvCell } from "../../utils/csv";
+import { verifyAuditChain } from "./audit.verify";
 
 function buildAuditWhere(req: Request): Prisma.AuditLogWhereInput {
   const action = req.query.action as AuditAction | undefined;
@@ -12,14 +14,9 @@ function buildAuditWhere(req: Request): Prisma.AuditLogWhereInput {
   const to = req.query.to as string | undefined;
 
   const createdAt: Prisma.DateTimeFilter = {};
-  if (from && !Number.isNaN(Date.parse(from))) {
-    createdAt.gte = new Date(from);
-  }
-  if (to && !Number.isNaN(Date.parse(to))) {
-    const end = new Date(to);
-    end.setHours(23, 59, 59, 999);
-    createdAt.lte = end;
-  }
+  // Dates are Indian calendar days, whatever the server's time zone.
+  if (from && /^\d{4}-\d{2}-\d{2}$/.test(from)) createdAt.gte = new Date(`${from}T00:00:00+05:30`);
+  if (to && /^\d{4}-\d{2}-\d{2}$/.test(to)) createdAt.lte = new Date(`${to}T23:59:59.999+05:30`);
 
   return {
     ...(action ? { action } : {}),
@@ -57,16 +54,16 @@ export const listAuditLogs = asyncHandler(async (req: Request, res: Response) =>
   ]);
 
   res.json({
-    data: items,
+    // BigInt is not JSON-serialisable; send seq as a string.
+    data: items.map((i) => ({ ...i, seq: i.seq.toString() })),
     meta: { total, page, pageSize },
   });
 });
 
-function csvCell(val: unknown): string {
-  if (val === null || val === undefined) return "";
-  const str = typeof val === "object" ? JSON.stringify(val) : String(val);
-  return `"${str.replaceAll('"', '""')}"`;
-}
+/** Recomputes the whole hash chain. Also available as `npm run audit:verify` for a daily cron. */
+export const verifyChain = asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ data: await verifyAuditChain() });
+});
 
 export const exportAuditLogsCsv = asyncHandler(async (req: Request, res: Response) => {
   const where = buildAuditWhere(req);
@@ -81,7 +78,8 @@ export const exportAuditLogsCsv = asyncHandler(async (req: Request, res: Respons
 
   const headers = [
     "ID",
-    "Timestamp (ISO)",
+    "Seq",
+    "Timestamp (IST)",
     "Action",
     "Actor Name",
     "Actor Email",
@@ -91,12 +89,14 @@ export const exportAuditLogsCsv = asyncHandler(async (req: Request, res: Respons
     "IP Address",
     "User Agent",
     "Metadata",
+    "Hash",
   ];
 
   const rows = items.map((log) =>
     [
       log.id,
-      log.createdAt.toISOString(),
+      log.seq.toString(),
+      log.createdAt,
       log.action,
       log.actor?.name ?? "",
       log.actorEmail ?? log.actor?.email ?? "System / Student",
@@ -106,12 +106,13 @@ export const exportAuditLogsCsv = asyncHandler(async (req: Request, res: Respons
       log.ip ?? "",
       log.userAgent ?? "",
       log.meta ?? "",
+      log.hash ?? "",
     ]
       .map(csvCell)
       .join(","),
   );
 
-  const csv = [headers.join(","), ...rows].join("\r\n");
+  const csv = "\uFEFF" + [headers.join(","), ...rows].join("\r\n");
   const filename = `kmclu-audit-logs-${new Date().toISOString().slice(0, 10)}.csv`;
 
   res.setHeader("Content-Type", "text/csv; charset=utf-8");

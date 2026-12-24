@@ -5,12 +5,16 @@ import { ApiError } from "../utils/apiError";
 import type { Role } from "@prisma/client";
 import { prisma } from "../lib/prisma";
 
+/** Setup the account must finish before it can use anything except /api/auth. */
+export type SessionRestriction = "password" | "mfa";
+
 export interface AccessTokenPayload {
   sub: string; // user id
   email: string;
   role: Role;
   department: string | null;
   tv: number; // token version — bump to invalidate all outstanding access tokens for a user
+  rs?: SessionRestriction[];
 }
 
 declare global {
@@ -73,6 +77,13 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     const state = await getUserState(payload.sub);
     if (!state || !state.active || state.tv !== payload.tv) {
       return next(ApiError.unauthorized("Session expired, please log in again"));
+    }
+    // Enforced on the server, not just in the UI: until the password is
+    // changed / two-step login is set up, only /api/auth/* is reachable.
+    if (payload.rs?.length && req.baseUrl !== "/api/auth") {
+      return next(
+        new ApiError(403, "ACCOUNT_SETUP_REQUIRED", "Finish your account setup first.", { restrictions: payload.rs }),
+      );
     }
     req.user = payload;
     next();

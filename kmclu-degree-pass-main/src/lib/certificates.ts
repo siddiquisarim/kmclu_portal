@@ -5,6 +5,7 @@
 // list per service is the contract (see CERT_FIELDS).
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import QRCode from "qrcode";
 import type { DegreeRequest, ServiceCode } from "@/lib/store";
 
 export type CertField =
@@ -180,6 +181,7 @@ function fmtDate(d?: string) {
 }
 
 function serial(v?: string) {
+  if (v && v.startsWith("KMCLU/")) return v; // server-issued serial — already complete
   const year = new Date().getFullYear();
   return `${v ? `${v}` : ""}/COE/KMCLU/${year}`;
 }
@@ -497,9 +499,37 @@ async function letterCertificate(
 // Public entry point
 // ---------------------------------------------------------------------------
 
+/** QR code + printed link (top-right corner) so anyone can confirm the certificate on the portal. */
+async function stampVerification(pdf: PDFDocument, verifyUrl: string) {
+  const page = pdf.getPages()[0];
+  if (!page) return;
+  const png = await QRCode.toDataURL(verifyUrl, { margin: 0, width: 240, errorCorrectionLevel: "M" });
+  const img = await pdf.embedPng(png);
+  const font = await pdf.embedFont(StandardFonts.Helvetica);
+  const { width, height } = page.getSize();
+  const size = 54;
+  const label = "Scan to verify";
+  if (width > height) {
+    // Landscape templates: top-right corner, clear of the centred heading.
+    const right = width - 34;
+    const top = height - 34;
+    page.drawImage(img, { x: right - size, y: top - size, width: size, height: size });
+    page.drawText(label, { x: right - font.widthOfTextAtSize(label, 6.5), y: top - size - 9, size: 6.5, font });
+    page.drawText(verifyUrl, { x: right - font.widthOfTextAtSize(verifyUrl, 5), y: top - size - 16, size: 5, font });
+  } else {
+    // Portrait letters: bottom-left, above the footer rule and away from the signature.
+    const x = 60;
+    const y = 100;
+    page.drawImage(img, { x, y, width: size, height: size });
+    page.drawText(label, { x, y: y - 9, size: 6.5, font });
+    page.drawText(verifyUrl, { x, y: y - 16, size: 5, font });
+  }
+}
+
 export async function generateCertificate(
   r: DegreeRequest,
   values: CertValues,
+  verifyUrl?: string,
 ): Promise<{ name: string; data_url: string }> {
   let pdf: PDFDocument;
   switch (r.service_code) {
@@ -524,6 +554,7 @@ export async function generateCertificate(
     default:
       throw new Error("No certificate template for this service.");
   }
+  if (verifyUrl) await stampVerification(pdf, verifyUrl);
   const data_url = await pdf.saveAsBase64({ dataUri: true });
   return { name: `KMCLU-${r.service_code}-${r.enrollment_no}.pdf`, data_url };
 }
