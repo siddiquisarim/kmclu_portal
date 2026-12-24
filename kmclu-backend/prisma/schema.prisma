@@ -85,6 +85,25 @@ enum AuditAction {
   payment_webhook_received
   payment_verified
   payment_failed
+  student_roster_imported
+//        course_updated
+//        student_login_otp_sent
+//        student_login_success
+//        student_login_failed
+//        student_logout
+//        evaluation_copy_requested
+//        evaluation_challenge_requested
+//        evaluation_payment_order_created
+//        evaluation_paid
+//        evaluation_duplicate_payment
+//        evaluation_confirmed
+//        evaluation_scan_uploaded
+//        evaluation_scan_viewed
+//        evaluation_copy_downloaded
+//        evaluation_rejected
+//        evaluation_settings_changed
+//        evaluation_papers_imported
+//        evaluation_export_downloaded
 }
 
 // ---------------------------------------------------------------------------
@@ -151,6 +170,8 @@ model Course {
   departmentCode String?     // null = imported from roster, not yet mapped to a department
   source         String?     // <-- ADD THIS IF NEEDED
   active         Boolean     @default(true)
+  papers   Paper[]
+
 
   requests DegreeRequest[]
   students Student[]    
@@ -299,6 +320,8 @@ model Student {
   importBatch    String
   importedAt     DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
+  evaluationRequests EvaluationRequest[]
+  otps               StudentOtp[]
 
   @@index([rollNo])
   @@index([courseCode])
@@ -309,8 +332,10 @@ model Student {
 
 model PaymentOrder {
   id                String             @id @default(uuid())
-  request           DegreeRequest      @relation(fields: [requestId], references: [id])
-  requestId         String
+   request             DegreeRequest?     @relation(fields: [requestId], references: [id])
+ requestId           String?
+ evaluationRequest   EvaluationRequest? @relation(fields: [evaluationRequestId], references: [id])
+ evaluationRequestId String?
   gateway           String             // "mock" | "icici_eazypay" | etc.
   gatewayOrderId    String             @unique
   amount            Int
@@ -320,5 +345,124 @@ model PaymentOrder {
   verifiedAt        DateTime?
 
   @@index([requestId])
+  @@index([evaluationRequestId])
   @@index([gatewayOrderId])
+}
+
+
+
+enum EvaluationType {
+  copy       // ₹300 — scanned copy of the answer sheet
+  challenge  // ₹1,000 — challenge evaluation, only after the copy is shared
+}
+
+enum EvaluationStatus {
+  payment_due          // applied, fee not paid yet
+  paid                 // gateway confirmed the payment
+  confirmed            // copy only: staff accepted it, scanning in progress
+  copy_shared          // copy only: scan uploaded, student can view it
+  challenge_confirmed  // challenge only: FINAL in the software, office takes over
+  rejected             // staff rejected it with a reason
+}
+
+/// Master list of exam papers. Imported by admin from CSV.
+model Paper {
+  id          String   @id @default(uuid())
+  paperCode   String
+  subjectName String
+  course      Course?  @relation(fields: [courseCode], references: [code])
+  courseCode  String?  // null = paper is open to students of every course
+  session     String   // e.g. "2025-26"
+  semester    Int
+  examDate    DateTime @db.Date // the apply window is counted from this date
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  requests EvaluationRequest[]
+
+  @@unique([paperCode, session, semester])
+  @@index([courseCode, examDate])
+}
+
+model EvaluationRequest {
+  id           String           @id @default(uuid())
+  trackingCode String           @unique // e.g. EV-7F3D9AKQ
+  type         EvaluationType
+  status       EvaluationStatus @default(payment_due)
+
+  student      Student @relation(fields: [studentId], references: [id])
+  studentId    String
+  enrollmentNo String  // snapshot at application time
+  fullName     String  // snapshot from the roster, never typed by the student
+
+  paper       Paper  @relation(fields: [paperId], references: [id])
+  paperId     String
+  paperCode   String // snapshots — the Paper row may be edited later
+  subjectName String
+  session     String
+  semester    Int
+
+  fee Int
+
+  // A challenge points at the copy request it challenges.
+  parent     EvaluationRequest?  @relation("ChallengeOf", fields: [parentId], references: [id])
+  parentId   String?
+  challenges EvaluationRequest[] @relation("ChallengeOf")
+
+  // Blocks duplicates at the database level:
+  //   copy      -> "copy:<studentId>:<paperId>"
+  //   challenge -> "challenge:<copyRequestId>"
+  // Set to null when a request is rejected, so the student can apply again.
+  dedupeKey String? @unique
+
+  paidAt           DateTime?
+  confirmedAt      DateTime?
+  confirmedById    String?
+  confirmedByEmail String?
+
+  scanStoredPath   String?   // file name inside EVAL_SCAN_DIR, never served by name
+  scanOriginalName String?
+  scanMimeType     String?
+  scanChecksum     String?   // sha256
+  copySharedAt     DateTime? // challenge window is counted from this moment
+  copySharedById   String?
+
+  rejectedAt   DateTime?
+  rejectedById String?
+  rejectReason String?
+
+  submittedByIp String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  paymentOrders PaymentOrder[]
+
+  @@index([status, type])
+  @@index([studentId])
+  @@index([paperId])
+  @@index([createdAt])
+}
+
+/// Key/value settings editable by admin (apply windows, fees, on/off).
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// One-time passwords for student login. Only the HMAC of the code is stored.
+model StudentOtp {
+  id         String    @id @default(uuid())
+  student    Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studentId  String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  ip         String?
+  createdAt  DateTime  @default(now())
+
+  @@index([studentId, createdAt])
 }

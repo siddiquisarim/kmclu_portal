@@ -112,3 +112,26 @@ export const uploadRosterCsv = multer({
     cb(null, true);
   },
 });
+
+// ---------------------------------------------------------------------------
+// NEW — scanned answer sheets (staff upload). PDF/JPG/PNG only: the student
+// download is re-rendered as a watermarked PDF, and pdf-lib cannot embed WEBP.
+// ---------------------------------------------------------------------------
+
+const SCAN_MIME_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+
+ensureDir(env.EVAL_SCAN_DIR);
+
+export const uploadEvaluationScan = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, env.EVAL_SCAN_DIR),
+    filename: (_req, file, cb) => cb(null, `${crypto.randomUUID()}${EXT_BY_MIME[file.mimetype] ?? ".bin"}`),
+  }),
+  fileFilter: (_req, file, cb) => {
+    if (!SCAN_MIME_TYPES.has(file.mimetype)) {
+      return cb(new ApiError(415, "UNSUPPORTED_FILE_TYPE", "Scanned answer sheet must be a PDF, JPG or PNG."));
+    }
+    cb(null, true);
+  },
+  limits: { fileSize: env.EVAL_SCAN_MAX_MB * 1024 * 1024, files: 1 },
+});

@@ -1,0 +1,201 @@
+// Labels for the answer-sheet copy / challenge evaluation pages.
+// Kept separate from lib/i18n.tsx so this module can be added without
+// editing that file. Uses the same language switch (useI18n().lang).
+// NOTE: have the university's Hindi cell review these translations.
+
+import { useI18n } from "@/lib/i18n";
+
+const en = {
+  "ev.title": "Answer-sheet copy & challenge evaluation",
+  "ev.intro":
+    "Apply for a scanned copy of your answer sheet (₹{copyFee} per paper). After you receive it, you can apply for challenge evaluation (₹{challengeFee}).",
+  "ev.closed": "Applications for answer-sheet copies and challenge evaluation are closed at the moment.",
+  "ev.home.cta": "Apply or check status",
+  "ev.login.title": "Student login",
+  "ev.login.enrollment": "Enrollment number",
+  "ev.login.sendOtp": "Send OTP",
+  "ev.login.otpSent": "OTP sent to your registered mobile {phone}. It is valid for 5 minutes.",
+  "ev.login.otp": "Enter 6-digit OTP",
+  "ev.login.dob": "Date of birth",
+  "ev.login.submit": "Log in",
+  "ev.login.changeNumber": "Change enrollment number",
+  "ev.logout": "Log out",
+  "ev.welcome": "Welcome, {name}",
+  "ev.papers.title": "Apply for answer-sheet copy",
+  "ev.papers.none": "No papers are open for application right now. Applications open after each exam for {days} days.",
+  "ev.papers.applyBy": "Apply by {date}",
+  "ev.papers.apply": "Apply (₹{fee})",
+  "ev.papers.applied": "Already applied",
+  "ev.papers.confirm": "Apply for a copy of {paper}? You will pay ₹{fee} in the next step.",
+  "ev.my.title": "My applications",
+  "ev.my.none": "You have not applied yet.",
+  "ev.col.tracking": "Tracking no.",
+  "ev.col.paper": "Paper",
+  "ev.col.type": "Service",
+  "ev.col.status": "Status",
+  "ev.col.action": "Action",
+  "ev.type.copy": "Answer-sheet copy",
+  "ev.type.challenge": "Challenge evaluation",
+  "ev.pay": "Pay ₹{fee}",
+  "ev.viewCopy": "View answer sheet",
+  "ev.challenge": "Apply for challenge (₹{fee})",
+  "ev.challenge.confirm":
+    "Apply for challenge evaluation of {paper}? The fee is ₹{fee}. After confirmation, the examination office will re-evaluate the paper.",
+  "ev.challenge.applyBy": "Challenge by {date}",
+  "ev.rejected": "Rejected: {reason}",
+  "ev.payment.success": "Payment received. Your application is now with the examination office.",
+  "ev.payment.failed": "Payment failed or was cancelled. You can try again.",
+  "ev.status.payment_due": "Payment due",
+  "ev.status.paid": "Paid — awaiting confirmation",
+  "ev.status.confirmed": "Confirmed — scanning in progress",
+  "ev.status.copy_shared": "Copy shared",
+  "ev.status.challenge_confirmed": "Confirmed — sent for re-evaluation",
+  "ev.status.rejected": "Rejected",
+  // staff desk
+  "desk.title": "Evaluation desk",
+  "desk.signin": "Please sign in on the staff page first.",
+  "desk.signinLink": "Go to staff sign in",
+  "desk.noAccess": "Only the Controller of Examination office and admins can use this page.",
+  "desk.queue": "Queue",
+  "desk.filter.status": "Status",
+  "desk.filter.type": "Service",
+  "desk.filter.all": "Needs action (paid + confirmed)",
+  "desk.filter.anyType": "All services",
+  "desk.search": "Search enrollment, name, paper or tracking no.",
+  "desk.col.student": "Student",
+  "desk.confirm": "Confirm",
+  "desk.upload": "Upload scan & share",
+  "desk.replace": "Replace scan",
+  "desk.viewScan": "View scan",
+  "desk.reject": "Reject",
+  "desk.rejectReason": "Reason for rejection (shown to the student)",
+  "desk.empty": "Nothing here.",
+  "desk.settings": "Settings (admin)",
+  "desk.settings.enabled": "Applications open",
+  "desk.settings.copyWindow": "Copy window (days after exam)",
+  "desk.settings.challengeWindow": "Challenge window (days after copy is shared)",
+  "desk.settings.copyFee": "Copy fee (₹ per paper)",
+  "desk.settings.challengeFee": "Challenge fee (₹)",
+  "desk.settings.save": "Save settings",
+  "desk.settings.saved": "Settings saved.",
+  "desk.papers": "Paper master list (admin)",
+  "desk.papers.help": "CSV columns: paper_code, subject_name, programme_code (blank = all courses), session, semester, exam_date (YYYY-MM-DD).",
+  "desk.papers.import": "Import CSV",
+  "desk.export": "Export confirmed challenges (CSV)",
+  "desk.report": "Summary",
+  "desk.report.fees": "Fees collected",
+  "desk.report.stuck": "Waiting over 7 days",
+  "common.prev": "Previous",
+  "common.next": "Next",
+  "common.cancel": "Cancel",
+} as const;
+
+type Key = keyof typeof en;
+
+const hi: Record<Key, string> = {
+  "ev.title": "उत्तर पुस्तिका की प्रति एवं चुनौती मूल्यांकन",
+  "ev.intro":
+    "अपनी उत्तर पुस्तिका की स्कैन प्रति के लिए आवेदन करें (₹{copyFee} प्रति प्रश्नपत्र)। प्रति मिलने के बाद आप चुनौती मूल्यांकन (₹{challengeFee}) के लिए आवेदन कर सकते हैं।",
+  "ev.closed": "उत्तर पुस्तिका की प्रति एवं चुनौती मूल्यांकन के आवेदन अभी बंद हैं।",
+  "ev.home.cta": "आवेदन करें या स्थिति देखें",
+  "ev.login.title": "छात्र लॉगिन",
+  "ev.login.enrollment": "नामांकन संख्या",
+  "ev.login.sendOtp": "ओटीपी भेजें",
+  "ev.login.otpSent": "ओटीपी आपके पंजीकृत मोबाइल {phone} पर भेजा गया है। यह 5 मिनट तक मान्य है।",
+  "ev.login.otp": "6 अंकों का ओटीपी दर्ज करें",
+  "ev.login.dob": "जन्म तिथि",
+  "ev.login.submit": "लॉगिन करें",
+  "ev.login.changeNumber": "नामांकन संख्या बदलें",
+  "ev.logout": "लॉगआउट",
+  "ev.welcome": "स्वागत है, {name}",
+  "ev.papers.title": "उत्तर पुस्तिका की प्रति के लिए आवेदन",
+  "ev.papers.none": "अभी किसी प्रश्नपत्र के लिए आवेदन खुला नहीं है। प्रत्येक परीक्षा के बाद {days} दिनों तक आवेदन खुले रहते हैं।",
+  "ev.papers.applyBy": "अंतिम तिथि {date}",
+  "ev.papers.apply": "आवेदन करें (₹{fee})",
+  "ev.papers.applied": "आवेदन किया जा चुका है",
+  "ev.papers.confirm": "क्या आप {paper} की प्रति के लिए आवेदन करना चाहते हैं? अगले चरण में ₹{fee} का भुगतान करना होगा।",
+  "ev.my.title": "मेरे आवेदन",
+  "ev.my.none": "आपने अभी तक आवेदन नहीं किया है।",
+  "ev.col.tracking": "ट्रैकिंग संख्या",
+  "ev.col.paper": "प्रश्नपत्र",
+  "ev.col.type": "सेवा",
+  "ev.col.status": "स्थिति",
+  "ev.col.action": "कार्रवाई",
+  "ev.type.copy": "उत्तर पुस्तिका की प्रति",
+  "ev.type.challenge": "चुनौती मूल्यांकन",
+  "ev.pay": "₹{fee} का भुगतान करें",
+  "ev.viewCopy": "उत्तर पुस्तिका देखें",
+  "ev.challenge": "चुनौती मूल्यांकन हेतु आवेदन (₹{fee})",
+  "ev.challenge.confirm":
+    "क्या आप {paper} के चुनौती मूल्यांकन के लिए आवेदन करना चाहते हैं? शुल्क ₹{fee} है। पुष्टि के बाद परीक्षा कार्यालय प्रश्नपत्र का पुनर्मूल्यांकन करेगा।",
+  "ev.challenge.applyBy": "चुनौती की अंतिम तिथि {date}",
+  "ev.rejected": "अस्वीकृत: {reason}",
+  "ev.payment.success": "भुगतान प्राप्त हुआ। आपका आवेदन अब परीक्षा कार्यालय के पास है।",
+  "ev.payment.failed": "भुगतान विफल रहा या रद्द किया गया। आप पुनः प्रयास कर सकते हैं।",
+  "ev.status.payment_due": "भुगतान शेष",
+  "ev.status.paid": "भुगतान हो गया — पुष्टि की प्रतीक्षा",
+  "ev.status.confirmed": "पुष्टि हुई — स्कैनिंग जारी",
+  "ev.status.copy_shared": "प्रति साझा की गई",
+  "ev.status.challenge_confirmed": "पुष्टि हुई — पुनर्मूल्यांकन हेतु भेजा गया",
+  "ev.status.rejected": "अस्वीकृत",
+  "desk.title": "मूल्यांकन डेस्क",
+  "desk.signin": "कृपया पहले स्टाफ पेज पर साइन इन करें।",
+  "desk.signinLink": "स्टाफ साइन इन पर जाएं",
+  "desk.noAccess": "यह पेज केवल परीक्षा नियंत्रक कार्यालय एवं एडमिन के लिए है।",
+  "desk.queue": "कतार",
+  "desk.filter.status": "स्थिति",
+  "desk.filter.type": "सेवा",
+  "desk.filter.all": "कार्रवाई आवश्यक (भुगतान + पुष्टि)",
+  "desk.filter.anyType": "सभी सेवाएं",
+  "desk.search": "नामांकन, नाम, प्रश्नपत्र या ट्रैकिंग संख्या खोजें",
+  "desk.col.student": "छात्र",
+  "desk.confirm": "पुष्टि करें",
+  "desk.upload": "स्कैन अपलोड कर साझा करें",
+  "desk.replace": "स्कैन बदलें",
+  "desk.viewScan": "स्कैन देखें",
+  "desk.reject": "अस्वीकार करें",
+  "desk.rejectReason": "अस्वीकृति का कारण (छात्र को दिखेगा)",
+  "desk.empty": "कुछ नहीं मिला।",
+  "desk.settings": "सेटिंग्स (एडमिन)",
+  "desk.settings.enabled": "आवेदन खुले हैं",
+  "desk.settings.copyWindow": "प्रति हेतु अवधि (परीक्षा के बाद दिन)",
+  "desk.settings.challengeWindow": "चुनौती हेतु अवधि (प्रति साझा होने के बाद दिन)",
+  "desk.settings.copyFee": "प्रति शुल्क (₹ प्रति प्रश्नपत्र)",
+  "desk.settings.challengeFee": "चुनौती शुल्क (₹)",
+  "desk.settings.save": "सेटिंग्स सहेजें",
+  "desk.settings.saved": "सेटिंग्स सहेजी गईं।",
+  "desk.papers": "प्रश्नपत्र सूची (एडमिन)",
+  "desk.papers.help": "CSV कॉलम: paper_code, subject_name, programme_code (खाली = सभी पाठ्यक्रम), session, semester, exam_date (YYYY-MM-DD)।",
+  "desk.papers.import": "CSV आयात करें",
+  "desk.export": "पुष्टि हुई चुनौतियां निर्यात करें (CSV)",
+  "desk.report": "सारांश",
+  "desk.report.fees": "प्राप्त शुल्क",
+  "desk.report.stuck": "7 दिनों से अधिक प्रतीक्षारत",
+  "common.prev": "पिछला",
+  "common.next": "अगला",
+  "common.cancel": "रद्द करें",
+};
+
+export function useEvalT() {
+  const { lang } = useI18n();
+  return (key: Key, vars?: Record<string, string | number>) => {
+    let s: string = (lang === "hi" ? hi[key] : en[key]) ?? en[key] ?? key;
+    if (vars) {
+      for (const k in vars) {
+        const v = vars[k];
+        s = s.replaceAll(`{${k}}`, typeof v === "number" ? v.toLocaleString("en-IN") : String(v));
+      }
+    }
+    return s;
+  };
+}
+
+export function formatDateIN(iso: string | null | undefined, lang: "en" | "hi" = "en") {
+  if (!iso) return "";
+  return new Date(iso).toLocaleDateString(lang === "hi" ? "hi-IN" : "en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}

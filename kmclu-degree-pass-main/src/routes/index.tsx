@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useT } from "@/lib/i18n";
 import { SERVICES, resolveStages, type Service } from "@/lib/store";
+import { EvaluationHomeCard } from "@/components/evaluation-home-card";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -177,6 +178,9 @@ function Index() {
             </div>
           </Link>
         </div>
+
+
+        <EvaluationHomeCard />
 
         {/* Services Directory */}
         <div className="mt-20">

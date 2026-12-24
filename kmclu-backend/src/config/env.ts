@@ -3,47 +3,94 @@ import { z } from "zod";
 
 // Fail fast on boot if the server is misconfigured — this is what protects
 // a live college server from ever running with default/weak secrets.
-const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  PORT: z.coerce.number().int().positive().default(4000),
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    PORT: z.coerce.number().int().positive().default(4000),
 
-  DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
+    DATABASE_URL: z.string().min(1, "DATABASE_URL is required"),
 
-  // JWT
-  JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
-  JWT_REFRESH_SECRET: z.string().min(32, "JWT_REFRESH_SECRET must be at least 32 characters"),
-  JWT_ACCESS_TTL: z.string().default("15m"),
-  JWT_REFRESH_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    // JWT (staff)
+    JWT_ACCESS_SECRET: z.string().min(32, "JWT_ACCESS_SECRET must be at least 32 characters"),
+    JWT_REFRESH_SECRET: z.string().min(32, "JWT_REFRESH_SECRET must be at least 32 characters"),
+    JWT_ACCESS_TTL: z.string().default("15m"),
+    JWT_REFRESH_TTL_DAYS: z.coerce.number().int().positive().default(30),
 
-  // CORS — comma separated list of allowed origins (the deployed frontend URL(s))
-  CORS_ORIGINS: z.string().min(1, "CORS_ORIGINS is required, e.g. https://portal.kmclu.ac.in"),
+    // CORS — comma separated list of allowed origins (the deployed frontend URL(s))
+    CORS_ORIGINS: z.string().min(1, "CORS_ORIGINS is required, e.g. https://portal.kmclu.ac.in"),
 
-  COOKIE_DOMAIN: z.string().optional(),
-  COOKIE_SECURE: z
-    .string()
-    .default("true")
-    .transform((v) => v === "true"),
+    COOKIE_DOMAIN: z.string().optional(),
+    COOKIE_SECURE: z
+      .string()
+      .default("true")
+      .transform((v) => v === "true"),
 
-  // File storage
-  UPLOAD_DIR: z.string().default("./storage/uploads"),
-  CERTIFICATE_DIR: z.string().default("./storage/certificates"),
-  MAX_UPLOAD_MB: z.coerce.number().int().positive().default(8),
+    // File storage
+    UPLOAD_DIR: z.string().default("./storage/uploads"),
+    CERTIFICATE_DIR: z.string().default("./storage/certificates"),
+    MAX_UPLOAD_MB: z.coerce.number().int().positive().default(8),
 
-  // Redis (optional but strongly recommended in production for rate limiting
-  // + refresh-token/session state across multiple app instances behind Nginx)
-  REDIS_URL: z.string().optional(),
+    // Redis (optional but strongly recommended in production for rate limiting
+    // + refresh-token/session state across multiple app instances behind Nginx)
+    REDIS_URL: z.string().optional(),
 
-  // Bootstrap admin (used only by `npm run seed`, never in normal requests)
-  SEED_ADMIN_EMAIL: z.string().email().optional(),
-  SEED_ADMIN_PASSWORD: z.string().min(12).optional(),
+    // Bootstrap admin (used only by `npm run seed`, never in normal requests)
+    SEED_ADMIN_EMAIL: z.string().email().optional(),
+    SEED_ADMIN_PASSWORD: z.string().min(12).optional(),
 
-  TRUST_PROXY: z
-    .string()
-    .default("1")
-    .transform((v) => v === "true" || v === "1"),
+    TRUST_PROXY: z
+      .string()
+      .default("1")
+      .transform((v) => v === "true" || v === "1"),
 
-  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
-});
+    LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
+
+    // ---------------------------------------------------------------------
+    // NEW — answer-sheet copy / challenge evaluation
+    // ---------------------------------------------------------------------
+
+    // Separate secret for student sessions so a leak of one never lets an
+    // attacker mint the other kind of token. Generate: openssl rand -hex 32
+    STUDENT_JWT_SECRET: z.string().min(32, "STUDENT_JWT_SECRET must be at least 32 characters"),
+    STUDENT_SESSION_MINUTES: z.coerce.number().int().min(5).max(120).default(30),
+
+    // otp = enrollment number + OTP to the roster mobile number (recommended)
+    // dob = enrollment number + date of birth (fallback if no SMS gateway yet)
+    STUDENT_LOGIN_MODE: z.enum(["otp", "dob"]).default("otp"),
+
+    EVAL_SCAN_DIR: z.string().default("./storage/evaluation-scans"),
+    EVAL_SCAN_MAX_MB: z.coerce.number().int().positive().default(20),
+
+    // SMS for OTP. "mock" only logs (dev). "http" posts to your DLT-registered
+    // SMS provider — adapt sms.ts to the provider's exact API.
+    SMS_PROVIDER: z.enum(["mock", "http"]).default("mock"),
+    SMS_API_URL: z.string().url().optional(),
+    SMS_API_KEY: z.string().optional(),
+    SMS_SENDER_ID: z.string().optional(),
+    SMS_OTP_TEMPLATE_ID: z.string().optional(),
+
+    // The mock payment gateway (and its public "simulate success" routes) is
+    // refused in production unless this is explicitly "true" (staging only).
+    ALLOW_MOCK_GATEWAY: z
+      .string()
+      .default("false")
+      .transform((v) => v === "true"),
+  })
+  .superRefine((v, ctx) => {
+    if (v.NODE_ENV === "production" && v.STUDENT_LOGIN_MODE === "otp" && v.SMS_PROVIDER === "mock") {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["SMS_PROVIDER"],
+        message: "SMS_PROVIDER=mock cannot be used in production with STUDENT_LOGIN_MODE=otp",
+      });
+    }
+    if (v.SMS_PROVIDER === "http" && !v.SMS_API_URL) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["SMS_API_URL"], message: "SMS_API_URL is required when SMS_PROVIDER=http" });
+    }
+    if (v.STUDENT_JWT_SECRET === v.JWT_ACCESS_SECRET || v.STUDENT_JWT_SECRET === v.JWT_REFRESH_SECRET) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["STUDENT_JWT_SECRET"], message: "STUDENT_JWT_SECRET must differ from the staff JWT secrets" });
+    }
+  });
 
 const parsed = envSchema.safeParse(process.env);
 

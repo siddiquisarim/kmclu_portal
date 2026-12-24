@@ -11,6 +11,8 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
+import { Route as EvaluationRouteImport } from './routes/evaluation'
+import { Route as EvaluationDeskRouteImport } from './routes/evaluation-desk'
 import { Route as RequestRouteImport } from './routes/request'
 import { Route as StaffRouteImport } from './routes/staff'
 import { Route as TrackRouteImport } from './routes/track'
@@ -23,6 +25,16 @@ const IndexRoute = IndexRouteImport.update({
 const AdminRoute = AdminRouteImport.update({
   id: '/admin',
   path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EvaluationRoute = EvaluationRouteImport.update({
+  id: '/evaluation',
+  path: '/evaluation',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EvaluationDeskRoute = EvaluationDeskRouteImport.update({
+  id: '/evaluation-desk',
+  path: '/evaluation-desk',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RequestRoute = RequestRouteImport.update({
@@ -44,6 +56,8 @@ const TrackRoute = TrackRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/evaluation': typeof EvaluationRoute
+  '/evaluation-desk': typeof EvaluationDeskRoute
   '/request': typeof RequestRoute
   '/staff': typeof StaffRoute
   '/track': typeof TrackRoute
@@ -51,6 +65,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/evaluation': typeof EvaluationRoute
+  '/evaluation-desk': typeof EvaluationDeskRoute
   '/request': typeof RequestRoute
   '/staff': typeof StaffRoute
   '/track': typeof TrackRoute
@@ -59,21 +75,47 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
+  '/evaluation': typeof EvaluationRoute
+  '/evaluation-desk': typeof EvaluationDeskRoute
   '/request': typeof RequestRoute
   '/staff': typeof StaffRoute
   '/track': typeof TrackRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/request' | '/staff' | '/track'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/evaluation'
+    | '/evaluation-desk'
+    | '/request'
+    | '/staff'
+    | '/track'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/request' | '/staff' | '/track'
-  id: '__root__' | '/' | '/admin' | '/request' | '/staff' | '/track'
+  to:
+    | '/'
+    | '/admin'
+    | '/evaluation'
+    | '/evaluation-desk'
+    | '/request'
+    | '/staff'
+    | '/track'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/evaluation'
+    | '/evaluation-desk'
+    | '/request'
+    | '/staff'
+    | '/track'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
+  EvaluationRoute: typeof EvaluationRoute
+  EvaluationDeskRoute: typeof EvaluationDeskRoute
   RequestRoute: typeof RequestRoute
   StaffRoute: typeof StaffRoute
   TrackRoute: typeof TrackRoute
@@ -93,6 +135,20 @@ declare module '@tanstack/react-router' {
       path: '/admin'
       fullPath: '/admin'
       preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/evaluation': {
+      id: '/evaluation'
+      path: '/evaluation'
+      fullPath: '/evaluation'
+      preLoaderRoute: typeof EvaluationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/evaluation-desk': {
+      id: '/evaluation-desk'
+      path: '/evaluation-desk'
+      fullPath: '/evaluation-desk'
+      preLoaderRoute: typeof EvaluationDeskRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/request': {
@@ -122,6 +178,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
+  EvaluationRoute: EvaluationRoute,
+  EvaluationDeskRoute: EvaluationDeskRoute,
   RequestRoute: RequestRoute,
   StaffRoute: StaffRoute,
   TrackRoute: TrackRoute,

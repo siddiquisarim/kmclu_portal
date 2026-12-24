@@ -67,3 +67,34 @@ export const submitLimiter = rateLimit({
   store,
   message: { error: { code: "TOO_MANY_REQUESTS", message: "Too many submissions from this network. Try again later." } },
 });
+
+// ---------------------------------------------------------------------------
+// NEW — student login (answer-sheet copy / challenge evaluation)
+// ---------------------------------------------------------------------------
+
+function studentKey(req: import("express").Request) {
+  return `${req.ip}:${String(req.body?.enrollment_no ?? "").trim().toLowerCase()}`;
+}
+
+// OTP sends cost money and can be abused to spam a student's phone. The
+// service also enforces 1 per minute and 5 per hour per student.
+export const otpRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store,
+  keyGenerator: studentKey,
+  message: { error: { code: "TOO_MANY_REQUESTS", message: "Too many OTP requests. Try again later." } },
+});
+
+// OTP / date-of-birth verification attempts.
+export const studentLoginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store,
+  keyGenerator: studentKey,
+  message: { error: { code: "TOO_MANY_REQUESTS", message: "Too many login attempts. Try again later." } },
+});

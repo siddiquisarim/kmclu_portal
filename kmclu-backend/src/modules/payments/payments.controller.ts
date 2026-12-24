@@ -5,6 +5,10 @@ import * as paymentsService from "./payments.service";
 import { prisma } from "../../lib/prisma";
 import { signMockPayload } from "./payments.gateway.mock";
 
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
 export const initiate = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params;
   const { tracking_code } = req.body as { tracking_code: string };
@@ -19,21 +23,25 @@ export const webhook = asyncHandler(async (req: Request, res: Response) => {
   res.json(result);
 });
 
-// Dev-only: a plain HTML page simulating a checkout, so you can test the
-// full flow without any real gateway. Fires a correctly-signed webhook at
-// our own backend when you click a button — exactly what a real gateway
-// would do, just triggered by you instead of a bank.
+// Dev/staging only (routes are not registered in production — see
+// payments.routes.ts). Values shown come from the DB order, never from the
+// query string, and are HTML-escaped: the old version reflected query
+// parameters into the page (XSS).
 export const mockCheckout = asyncHandler(async (req: Request, res: Response) => {
-  const { orderId, requestId, amount } = req.query as Record<string, string>;
+  const orderId = String(req.query.orderId ?? "");
   const order = await prisma.paymentOrder.findUnique({ where: { gatewayOrderId: orderId } });
   if (!order) throw ApiError.notFound("Unknown order.");
+
+  const ref = escapeHtml(order.requestId ?? order.evaluationRequestId ?? "");
+  const oid = escapeHtml(order.gatewayOrderId);
+  const action = encodeURIComponent(order.gatewayOrderId);
 
   res.type("html").send(`
     <html><body style="font-family: sans-serif; max-width: 420px; margin: 60px auto;">
       <h2>Mock checkout</h2>
-      <p>Request: ${requestId}<br/>Amount: ₹${amount}<br/>Order: ${orderId}</p>
-      <form method="POST" action="/api/payments/mock-checkout/${orderId}/success"><button style="padding:10px 20px">Simulate Success</button></form>
-      <form method="POST" action="/api/payments/mock-checkout/${orderId}/fail" style="margin-top:10px"><button style="padding:10px 20px">Simulate Failure</button></form>
+      <p>Reference: ${ref}<br/>Amount: &#8377;${order.amount}<br/>Order: ${oid}</p>
+      <form method="POST" action="/api/payments/mock-checkout/${action}/success"><button style="padding:10px 20px">Simulate Success</button></form>
+      <form method="POST" action="/api/payments/mock-checkout/${action}/fail" style="margin-top:10px"><button style="padding:10px 20px">Simulate Failure</button></form>
     </body></html>
   `);
 });
@@ -53,5 +61,8 @@ export const mockCheckoutResolve = asyncHandler(async (req: Request, res: Respon
   await paymentsService.handleWebhook(req, Buffer.from(payload, "utf8"), signMockPayload(payload));
 
   const flag = outcome === "success" ? "success" : "failed";
-  res.redirect(303, `/track?t=${encodeURIComponent(order.request.trackingCode)}&payment=${flag}`);
+  if (order.request) {
+    return res.redirect(303, `/track?t=${encodeURIComponent(order.request.trackingCode)}&payment=${flag}`);
+  }
+  res.redirect(303, `/evaluation?payment=${flag}`);
 });

@@ -4,6 +4,7 @@ import { ApiError } from "../../utils/apiError";
 import { audit } from "../audit/audit.service";
 import { activeGateway } from "./payments.gateway.mock";
 import { markPaid as advanceRequestPastPayment } from "../requests/requests.service";
+import { markPaidFromWebhook as markEvaluationPaid } from "../evaluation/evaluation.service";
 
 export async function initiatePayment(req: ExpressRequest, requestId: string, trackingCode: string) {
   const request = await prisma.degreeRequest.findUnique({ where: { id: requestId } });
@@ -23,6 +24,10 @@ export async function initiatePayment(req: ExpressRequest, requestId: string, tr
   return { checkoutUrl };
 }
 
+/**
+ * Handles a gateway webhook for BOTH degree-request orders and evaluation
+ * (answer-sheet copy / challenge) orders.
+ */
 export async function handleWebhook(req: ExpressRequest, rawBody: Buffer, signatureHeader: string | undefined) {
   if (!activeGateway.verifyWebhookSignature(rawBody, signatureHeader)) {
     throw ApiError.forbidden("Invalid webhook signature.");
@@ -32,24 +37,36 @@ export async function handleWebhook(req: ExpressRequest, rawBody: Buffer, signat
   const order = await prisma.paymentOrder.findUnique({ where: { gatewayOrderId: orderId } });
   if (!order) throw ApiError.notFound("Unknown payment order.");
 
-  // Idempotency: a webhook can legitimately arrive more than once (gateway
-  // retries on timeout) — only ever process the first delivery.
-  if (order.status !== "created") {
-    await audit(req, "payment_webhook_received", { entity: "PaymentOrder", entityId: order.id, meta: { orderId, status, note: "duplicate, ignored" } });
-    return { ok: true };
-  }
-
-  await prisma.paymentOrder.update({
-    where: { id: order.id },
+  // Idempotency + concurrency: claim the order with a conditional update.
+  // Two webhooks arriving at the same time can no longer both pass a
+  // "status === created" read and process the payment twice.
+  const claimed = await prisma.paymentOrder.updateMany({
+    where: { id: order.id, status: "created" },
     data: { status, rawWebhookPayload: JSON.parse(rawBody.toString("utf8")), verifiedAt: new Date() },
   });
+  if (claimed.count === 0) {
+    await audit(req, "payment_webhook_received", {
+      entity: "PaymentOrder",
+      entityId: order.id,
+      meta: { orderId, status, note: "duplicate, ignored" },
+    });
+    return { ok: true };
+  }
   await audit(req, "payment_webhook_received", { entity: "PaymentOrder", entityId: order.id, meta: { orderId, status } });
 
-  if (status === "paid") {
-    await advanceRequestPastPayment(req, order.requestId);
-    await audit(req, "payment_verified", { entity: "DegreeRequest", entityId: order.requestId });
-  } else {
-    await audit(req, "payment_failed", { entity: "DegreeRequest", entityId: order.requestId });
+  if (order.requestId) {
+    if (status === "paid") {
+      await advanceRequestPastPayment(req, order.requestId);
+      await audit(req, "payment_verified", { entity: "DegreeRequest", entityId: order.requestId });
+    } else {
+      await audit(req, "payment_failed", { entity: "DegreeRequest", entityId: order.requestId });
+    }
+  } else if (order.evaluationRequestId) {
+    if (status === "paid") {
+      await markEvaluationPaid(req, order.evaluationRequestId, { id: order.id, gatewayOrderId: order.gatewayOrderId, amount: order.amount });
+    } else {
+      await audit(req, "payment_failed", { entity: "EvaluationRequest", entityId: order.evaluationRequestId });
+    }
   }
 
   return { ok: true };
